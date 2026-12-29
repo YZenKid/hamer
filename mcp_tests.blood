@@ -102,7 +102,7 @@ test "mcp session dispatches remember, recall, conflict, and count" {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(
-            mcp.Session.Config.new("hamer", "0.1.0"),
+            mcp.Session.Config.new("hamer", "0.1.0-beta.1"),
             move catalog,
         )?
         make_ready(mut session)
@@ -153,7 +153,7 @@ test "mcp recall include_global unions active scope with global" {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(
-            mcp.Session.Config.new("hamer", "0.1.0"),
+            mcp.Session.Config.new("hamer", "0.1.0-beta.1"),
             move catalog,
         )?
         make_ready(mut session)
@@ -239,7 +239,7 @@ test "mcp branch workflow previews conflicts and merges" {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(
-            mcp.Session.Config.new("hamer", "0.1.0"),
+            mcp.Session.Config.new("hamer", "0.1.0-beta.1"),
             move catalog,
         )?
         make_ready(mut session)

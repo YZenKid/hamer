@@ -2,7 +2,7 @@
 
 Dataset: `eval/dataset.blood` (11 labelled memories, 7 queries across 2 scopes).
 Metrics: Precision@10 (`relevant hits / 10`), Recall@10 (`relevant hits / expected`, macro-averaged only over queries with at least one relevant label), MRR over exact labelled key matches. Queries with no relevant labels report per-query Recall@10 as `0`; they remain in Precision@10 and MRR aggregates.
-Toolchain: Blood 0.0.23, `hamer` 0.1.0, schema version 3.
+Toolchain: Blood 0.0.23, `hamer` 0.1.0-beta.1, schema version 3.
 
 Run:
 

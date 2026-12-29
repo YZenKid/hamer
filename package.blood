@@ -1,6 +1,6 @@
 Package {
     name: "hamer"
-    version: "0.1.0"
+    version: "0.1.0-beta.1"
     entry: "blood_agent_memory.main"
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
