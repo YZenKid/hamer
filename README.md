@@ -23,8 +23,8 @@ memory layer that can be self-hosted and inspected:
 - **Automatic:** host hooks retrieve relevant context on prompt submission.
 - **Inspectable:** a local dashboard shows memories, revision history,
   proposals, branches, and relationship graphs.
-- **Lean:** automatic recall uses local deterministic ranking, without an
-  embedding service or an LLM call.
+- **Lean:** automatic recall defaults to local deterministic ranking with no
+  extra service; semantic search and consolidation are opt-in and loopback-only.
 - **Reviewable:** ingestion produces proposals that require explicit review;
   it does not silently save every conversation.
 
@@ -34,8 +34,9 @@ memory layer that can be self-hosted and inspected:
 
 1. A host hook receives the current prompt and project directory.
 2. Hamer resolves the active scope, reads a bounded candidate set from SQLite,
-   and ranks it locally. Global memories are included only in global-plus-
-   project mode.
+   and ranks it locally, optionally blending cached Ollama embeddings when
+   semantic recall is enabled. Global memories are included only in
+   global-plus-project mode.
 3. The hook returns a short, clearly marked reference context to the host.
    A scope guard prevents other project memories from being injected.
 4. The agent can also use Hamer's MCP tools for explicit reads and writes.
@@ -49,6 +50,7 @@ The hook is read-only, fail-open, and bounded by default to four memories and
 - Scoped memories, provenance, revision history, soft deletion, and relations.
 - Strict scope isolation by default, with opt-in global + active-project recall.
 - Automatic recall adapters for Codex, Claude Code, and OpenCode.
+- Optional local semantic recall backed by cached Ollama embeddings.
 - MCP tools for memory operations across supported agent hosts.
 - Revision-checked writes and isolated branch preview, merge, abort, and rebase.
 - Loopback-only dashboard and JSON API with search, history, graph, proposal
@@ -61,6 +63,8 @@ The hook is read-only, fail-open, and bounded by default to four memories and
 
 - [Blood 0.0.23](https://github.com/blood-lang/blood) to check, test, and build.
 - Python 3 for the optional automatic-recall hook adapters.
+- Optional: [Ollama](https://ollama.com) on loopback for semantic recall and
+  memory consolidation.
 - SQLite is embedded by the Blood runtime; no separate database service is
   needed for local single-user use.
 
@@ -132,6 +136,54 @@ dashboard or through the CLI before promotion. Redaction uses conservative
 pattern matching and cannot guarantee that every secret format is detected;
 inspect proposed content before promoting it.
 
+## Semantic recall and consolidation
+
+Semantic retrieval is optional and stays on the local machine. Hamer uses
+Ollama's loopback API and stores revision-keyed embeddings in the same SQLite
+database. Without a local model configured, automatic recall keeps using its
+existing deterministic lexical ranking.
+
+```sh
+ollama pull embeddinggemma-2:270m
+ollama pull gemma3:1b
+export BAM_DB=./hamer-memory.db
+export BAM_EMBED_MODEL=embeddinggemma-2:270m
+
+python3 hooks/semantic_memory.py index \
+  --scope repo:my-project --include-global
+python3 hooks/semantic_memory.py search \
+  --scope repo:my-project --include-global \
+  --query "where is durable project state stored?"
+```
+
+Set `BAM_SEMANTIC_MODEL=embeddinggemma-2:270m` in an agent host's environment
+to enable semantic ranking in automatic recall. `BAM_OLLAMA_URL` defaults to
+`http://127.0.0.1:11434`; non-loopback endpoints are rejected. `BAM_OLLAMA_TIMEOUT`
+sets the CLI request timeout. Automatic recall has its own 1.5-second
+`BAM_SEMANTIC_HOOK_TIMEOUT` fail-open budget. `BAM_SEMANTIC_AUTOINDEX_LIMIT`
+optionally embeds a small number of new or revised memories during recall.
+Explicit indexing avoids model work on the prompt path.
+
+The MCP `recall` tool also accepts `"semantic": true` when the host config sets
+`BAM_EMBED_MODEL` and `BAM_SEMANTIC_COMMAND` to the local helper's `mcp-search`
+command. Semantic MCP recall can index up to 32 recent memories on demand;
+explicit indexing gives predictable coverage and latency.
+
+Consolidate new, unprocessed episodes into proposals with a small local chat
+model:
+
+```sh
+ollama pull gemma3:1b
+export BAM_CONSOLIDATE_MODEL=gemma3:1b
+python3 hooks/semantic_memory.py consolidate \
+  --scope repo:my-project --agent codex
+```
+
+Consolidation only proposes facts supported by at least two episodes, records
+their source episode IDs, and leaves every proposal pending for human review.
+It does not auto-promote facts. Keep in mind that the Ollama model has its own
+license and resource requirements separate from Hamer's MIT license.
+
 ## Backup and restore
 
 Stop all processes using the database before making an offline backup:
@@ -154,7 +206,7 @@ WAL contents.
 blood check
 blood test
 blood build -o /tmp/hamer
-python3 -B -m unittest hooks.test_auto_recall -v
+python3 -B -m unittest hooks.test_auto_recall hooks.test_semantic_memory -v
 ```
 
 See [`eval/report.md`](eval/report.md) for retrieval metrics and

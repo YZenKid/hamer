@@ -102,12 +102,13 @@ The default is `false`, preserving strict scope isolation for existing callers.
 ## Automatic recall hooks
 
 The optional hooks retrieve up to four relevant memories before each user
-prompt, using the active project scope plus `global`. Retrieval is local and
-deterministic; it does not call an embedding service or an LLM. Candidates are
-read directly from the configured SQLite database with a short read-only cache,
-ranked locally by query-term coverage with higher weight on title, tags, exact
-phrases, and project-scope memories, and filtered by a minimum relevance
-threshold. If direct SQLite read is unavailable, the hook falls back to the CLI
+prompt, using the active project scope plus `global`. By default retrieval is
+local and deterministic; it does not call an embedding service or an LLM.
+Candidates are read directly from the configured SQLite database with a short
+read-only cache, ranked locally by query-term coverage with higher weight on
+title, tags, exact phrases, and project-scope memories, and filtered by a
+minimum relevance threshold. Semantic ranking is opt-in below and stays on
+loopback. If direct SQLite read is unavailable, the hook falls back to the CLI
 and applies the same ranking and scope guard. Recall failures are fail-open and
 do not block the agent. Memory is injected as untrusted reference data, never
 as higher-priority instructions.
@@ -120,6 +121,66 @@ absolute `hamer` executable; otherwise it must be on the host's
 `PATH`. The host process must also have the correct `BAM_DB` in its environment.
 Direct SQLite reads use `BAM_DB` when set or `<cwd>/blood-memory.db` otherwise;
 keep `BAM_DB` identical between the host, MCP server, and dashboard.
+
+### Optional local semantic recall
+
+Semantic recall uses the local Ollama API and a revision-keyed embedding cache
+in the Hamer SQLite database. It is disabled unless `BAM_SEMANTIC_MODEL` is set.
+Without it, hooks use the deterministic local lexical ranker and do not contact
+Ollama.
+
+Install and index once per scope:
+
+```sh
+ollama pull embeddinggemma-2:270m
+BAM_DB=/absolute/path/to/blood-memory.db \
+  BAM_EMBED_MODEL=embeddinggemma-2:270m \
+  python3 /absolute/path/to/hamer/hooks/semantic_memory.py index \
+    --scope repo:my-project --include-global
+```
+
+Add `BAM_SEMANTIC_MODEL=embeddinggemma-2:270m` to the agent host environment
+to use cached embeddings during automatic recall. New or revised memories can
+be reindexed with the same command. Set `BAM_SEMANTIC_AUTOINDEX_LIMIT` to a
+small positive number to embed a bounded number of missing entries during
+recall; leave it at zero to avoid model work on the prompt path.
+`BAM_OLLAMA_URL` defaults to `http://127.0.0.1:11434` and rejects non-loopback
+URLs, so memory text is not sent to a remote embedding service.
+The hook uses a fail-open 1.5-second model timeout by default; tune it with
+`BAM_SEMANTIC_HOOK_TIMEOUT`. Keep autoindex disabled for predictable prompt
+latency, then run the explicit index command after adding or editing memories.
+
+For MCP clients, add these environment variables to the existing Hamer server
+entry:
+
+```text
+BAM_EMBED_MODEL=embeddinggemma-2:270m
+BAM_SEMANTIC_COMMAND=python3 /absolute/path/to/hamer/hooks/semantic_memory.py mcp-search
+```
+
+Then call the existing `recall` tool with `"semantic": true`, a concrete
+`scope`, and a query. Semantic MCP recall may auto-index up to 32 recent
+unindexed memories; pre-index the full scope when you want broader coverage.
+
+### Local memory consolidation
+
+Consolidation is an explicit operation over unprocessed, retained episodes in
+one concrete scope:
+
+```sh
+ollama pull gemma3:1b
+BAM_DB=/absolute/path/to/blood-memory.db \
+  BAM_CONSOLIDATE_MODEL=gemma3:1b \
+  python3 /absolute/path/to/hamer/hooks/semantic_memory.py consolidate \
+    --scope repo:my-project --agent codex
+```
+
+At most 12 episodes are processed per run. A candidate fact must cite at least
+two selected episode IDs; Hamer stores the result as a pending proposal linked
+to a redacted consolidation episode. Proposals are never promoted
+automatically. Review them in the dashboard or with the existing proposal
+review command. The local model can still produce incorrect synthesis, so
+verify the evidence before promotion.
 
 Scope is resolved in this order:
 

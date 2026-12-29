@@ -11,6 +11,11 @@ import time
 from pathlib import Path
 from urllib.parse import urlparse
 
+try:
+    from hooks import semantic_memory
+except ModuleNotFoundError:
+    import semantic_memory
+
 
 DEFAULT_LIMIT = 4
 DEFAULT_CONTEXT_CHARS = 1200
@@ -221,9 +226,38 @@ def retrieve(binary, cwd, query):
     if not scope:
         return []
     terms = query_terms(query)
+    db_path = sqlite_db_path(cwd, binary)
+    if os.environ.get("BAM_SEMANTIC_MODEL", "").strip():
+        try:
+            semantic = semantic_memory.semantic_search(
+                db_path,
+                scope,
+                query,
+                include_global=True,
+                limit=DEFAULT_LIMIT,
+                model=os.environ["BAM_SEMANTIC_MODEL"].strip(),
+                autoindex_limit=int(os.environ.get("BAM_SEMANTIC_AUTOINDEX_LIMIT", "0")),
+                timeout=float(os.environ.get("BAM_SEMANTIC_HOOK_TIMEOUT", "1.5")),
+            )
+            if semantic:
+                ranked = [
+                    {
+                        "scope": clean_text(item["scope"], 128),
+                        "kind": clean_text(item["kind"], 32),
+                        "title": clean_text(item["title"], 160),
+                        "body": clean_text(item["body"], MAX_ITEM_CHARS),
+                    }
+                    for item in semantic
+                ]
+                return [
+                    item for item in ranked
+                    if item["scope"] == scope or item["scope"] == "global"
+                ][:DEFAULT_LIMIT]
+        except (OSError, sqlite3.Error, ValueError):
+            pass
     candidates = []
     try:
-        candidates = load_candidates(sqlite_db_path(cwd, binary), scope)
+        candidates = load_candidates(db_path, scope)
     except (OSError, sqlite3.Error, ValueError):
         try:
             candidates = retrieve_cli(binary, cwd, scope, query)
@@ -327,6 +361,7 @@ def format_context(memories):
 
 
 def main_with_args(argv=None):
+    os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--host", choices=("codex", "claude", "opencode"), required=True)
     parser.add_argument("--cwd", default="")

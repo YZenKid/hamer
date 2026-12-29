@@ -34,7 +34,10 @@ fn call_tool(
     id: u64,
     name: str,
     arguments: str,
-) -> std.json.Value needs { sql.Db, std.sys.Clock } fails { std.json.Bad } {
+) -> std.json.Value
+    needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { std.json.Bad }
+{
     let req = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$arguments}}"
     let call = match session.feed(req) {
         .Some(.CallTool(found)) => found,
@@ -89,6 +92,7 @@ test "mcp catalog exposes all tools and valid object schemas" {
     assert recall.contains("\"maximum\":200")
     assert recall.contains("\"include_global\"")
     assert recall.contains("\"default\":false")
+    assert recall.contains("\"semantic\"")
     let get = tool_schema(tools, "get_memory")
     assert get.contains("\"required\":[\"id\",\"scope\"]")
     let update = tool_schema(tools, "update_memory")
@@ -98,7 +102,12 @@ test "mcp catalog exposes all tools and valid object schemas" {
 }
 
 test "mcp session dispatches remember, recall, conflict, and count" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide {
+        std.sys.Clock.Fixed,
+        std.sys.Env.Test,
+        std.sys.Process.Test,
+        sql.sqlite.Memory,
+    } {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(
@@ -124,9 +133,16 @@ test "mcp session dispatches remember, recall, conflict, and count" {
         )?
         let recalled_items = recalled.get("result")?.get("structuredContent")?.get("memories")?
         assert recalled_items.len() == 1
-        let conflict = call_tool(
+        let semantic_unconfigured = call_tool(
             mut session,
             4,
+            "recall",
+            r#"{"scope":"repo:test","query":"WAL","semantic":true}"#,
+        )?
+        assert semantic_unconfigured.get("result")?.get("isError")?.as_bool() ?? false
+        let conflict = call_tool(
+            mut session,
+            5,
             "update_memory",
             r#"{"id":1,"scope":"repo:test","expected_revision":99,"title":"SQLite","body":"new","agent":"claude","source":"test:2"}"#,
         )?
@@ -136,20 +152,25 @@ test "mcp session dispatches remember, recall, conflict, and count" {
         assert conflict_text.contains("revision conflict")
         let bad = call_tool(
             mut session,
-            5,
+            6,
             "remember",
             r#"{"scope":"repo:test","kind":"fact","title":"X","body":"Y","agent":"codex","source":"s","bogus":1}"#,
         )?
         let bad_result = bad.get("result")?
         assert bad_result.get("isError")?.as_bool() ?? false
-        let counted = call_tool(mut session, 6, "count", r#"{"scope":"repo:test"}"#)?
+        let counted = call_tool(mut session, 7, "count", r#"{"scope":"repo:test"}"#)?
         let count = counted.get("result")?.get("structuredContent")?.get("count")?.as_i64() ?? -1
         assert count == 1
     }
 }
 
 test "mcp recall include_global unions active scope with global" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide {
+        std.sys.Clock.Fixed,
+        std.sys.Env.Test,
+        std.sys.Process.Test,
+        sql.sqlite.Memory,
+    } {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(
@@ -235,7 +256,12 @@ test "mcp recall include_global unions active scope with global" {
 }
 
 test "mcp branch workflow previews conflicts and merges" {
-    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+    provide {
+        std.sys.Clock.Fixed,
+        std.sys.Env.Test,
+        std.sys.Process.Test,
+        sql.sqlite.Memory,
+    } {
         init_schema()?
         let catalog = mcp_server.build_catalog()?
         let session = mcp.Session.new(

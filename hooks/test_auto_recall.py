@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from hooks import auto_recall
+from hooks import semantic_memory
 
 
 class AutoRecallTests(unittest.TestCase):
@@ -106,6 +107,40 @@ class AutoRecallTests(unittest.TestCase):
             unrelated = auto_recall.retrieve(str(self.binary), str(self.root), "rocket trajectory")
         self.assertEqual([item["title"] for item in results], ["Style"])
         self.assertEqual(unrelated, [])
+
+    def test_semantic_recall_is_opt_in_and_keeps_scope_guard(self):
+        semantic_rows = [
+            {
+                "scope": "repo:active",
+                "kind": "fact",
+                "title": "Persistent storage",
+                "body": "Keep important project data on disk.",
+            },
+            {
+                "scope": "repo:secret",
+                "kind": "fact",
+                "title": "Private project",
+                "body": "Must not be injected.",
+            },
+        ]
+        with patch.dict(
+            os.environ,
+            {
+                "BAM_SCOPE": "repo:active",
+                "BAM_DB": str(self.db),
+                "BAM_SEMANTIC_MODEL": "embeddinggemma",
+            },
+            clear=False,
+        ):
+            with patch.object(
+                semantic_memory, "semantic_search", return_value=semantic_rows
+            ) as search:
+                results = auto_recall.retrieve(
+                    str(self.binary), str(self.root), "where should durable state live?"
+                )
+        self.assertEqual([item["title"] for item in results], ["Persistent storage"])
+        self.assertEqual(search.call_args.args[1:3], ("repo:active", "where should durable state live?"))
+        self.assertTrue(search.call_args.kwargs["include_global"])
 
     def test_missing_db_falls_back_to_cli_without_leaking_other_scopes(self):
         with patch.dict(

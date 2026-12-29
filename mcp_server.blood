@@ -27,6 +27,11 @@ pub const SCHEMA_RECALL: str = r#"{
       "type": "boolean",
       "default": false,
       "description": "When true and scope is set, also return memories from the global scope."
+    },
+    "semantic": {
+      "type": "boolean",
+      "default": false,
+      "description": "Use cached local embeddings and Ollama for semantic ranking. Requires BAM_SEMANTIC_COMMAND and a local embedding model."
     }
   },
   "additionalProperties": false
@@ -209,6 +214,7 @@ pub struct RecallArgs {
     pub agent: str = "",
     pub limit: u64 = 20,
     pub include_global: bool = false,
+    pub semantic: bool = false,
 }
 
 @derive(std.Json)
@@ -540,10 +546,63 @@ fn handle_remember(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clo
     }
 }
 
-fn handle_recall(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+fn handle_semantic_recall(args: RecallArgs) -> mcp.Tool.Result
+    needs { std.sys.Env, std.sys.Process }
+{
+    let command = match std.sys.Env.var("BAM_SEMANTIC_COMMAND") {
+        .Some(value) => value.trim(),
+        .None => "",
+    }
+    if command.is_empty() {
+        return mcp.Tool.Result.error("semantic recall is not configured: set BAM_SEMANTIC_COMMAND")
+    }
+    let process = std.sys.command("/bin/sh")
+    std.sys.arg(mut process, "-c")
+    std.sys.arg(mut process, command)
+    let child = match try std.sys.spawn_stdin(process) {
+        .Ok(child) => child,
+        .Err(std.sys.IoError { kind, path }) => {
+            return mcp.Tool.Result.error("semantic helper spawn failed: $kind at $path")
+        }
+    }
+    let input = std.json.encode(args)
+    match try child.write_all(std.bytes.of_str(input)) {
+        .Ok(_) => (),
+        .Err(std.sys.IoError { kind, path }) => {
+            child.abort()
+            return mcp.Tool.Result.error("semantic helper input failed: $kind at $path")
+        }
+    }
+    child.close_stdin()
+    let output = match try child.close() {
+        .Ok(output) => output,
+        .Err(std.sys.IoError { kind, path }) => {
+            return mcp.Tool.Result.error("semantic helper failed: $kind at $path")
+        }
+    }
+    match output.status {
+        std.sys.Exit.Code { code } => {
+            if code != 0u8 {
+                return mcp.Tool.Result.error(output.stderr.trim().clone())
+            }
+        }
+        _ => return mcp.Tool.Result.error(output.stderr.trim().clone()),
+    }
+    match try std.json.decode<blood_agent_memory.MemoriesJson>(output.stdout.trim()) {
+        .Ok(memories) => structured_result(memories),
+        .Err(_) => mcp.Tool.Result.error("semantic helper returned invalid memory JSON"),
+    }
+}
+
+fn handle_recall(args_raw: str) -> mcp.Tool.Result
+    needs { sql.Db, std.sys.Env, std.sys.Process }
+{
     let args = match try std.json.decode<RecallArgs>(args_raw) {
         .Ok(value) => value,
         .Err(bad) => return decode_error(bad),
+    }
+    if args.semantic {
+        return handle_semantic_recall(args)
     }
     try {
         let items = blood_agent_memory.recall_with_global(
@@ -985,7 +1044,7 @@ fn handle_abort_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys
 }
 
 pub fn dispatch_tool(name: str, args_raw: str) -> mcp.Tool.Result
-    needs { sql.Db, std.sys.Clock }
+    needs { sql.Db, std.sys.Clock, std.sys.Env, std.sys.Process }
 {
     if name == "remember" {
         handle_remember(args_raw)
