@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /absolute/path/to/hamer/hooks/auto_recall.py --host claude",
+            "timeout": 3
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /absolute/path/to/hamer/hooks/auto_recall.py --host claude",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

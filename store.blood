@@ -1,0 +1,1742 @@
+namespace blood_agent_memory
+
+pub const APP_VERSION: str = "0.1.0"
+pub const SCHEMA_VERSION: i64 = 3
+const PRIVATE_FILE_MODE: u32 = 384u32
+const COPY_CHUNK_BYTES: u64 = 65_536
+
+pub fn ensure_private_file(path: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(
+        std.path.OsPath.from_str(path),
+        std.sys.OpenHow.ReadWriteCreate,
+        PRIVATE_FILE_MODE,
+    )?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.set_file_mode(fd, PRIVATE_FILE_MODE)?
+}
+
+pub fn copy_private_file(from: str, to: str) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    if std.path.normalize(from) == std.path.normalize(to) {
+        fail std.sys.IoError { kind: .Invalid, path: to.clone() }
+    }
+    let src = std.sys.Fs.open_mode_os(
+        std.path.OsPath.from_str(from),
+        std.sys.OpenHow.Read,
+        0u32,
+    )?
+    defer std.sys.Fs.close_quiet(move src)
+    if std.sys.Fs.stat_fd(src)?.kind != std.sys.FileKind.File {
+        fail std.sys.IoError { kind: .Invalid, path: from.clone() }
+    }
+    let dst = std.sys.Fs.open_mode_os(
+        std.path.OsPath.from_str(to),
+        std.sys.OpenHow.ReadWriteCreateTrunc,
+        PRIVATE_FILE_MODE,
+    )?
+    defer std.sys.Fs.close_quiet(move dst)
+    std.sys.set_file_mode(dst, PRIVATE_FILE_MODE)?
+    let buf = std.bytes.Bytes.with_capacity(COPY_CHUNK_BYTES)
+    while true {
+        buf.clear()
+        let n = std.sys.Fs.read_some(src, mut buf)?
+        if n == 0 {
+            break
+        }
+        std.sys.Fs.write_all(dst, buf.view_of())?
+    }
+}
+
+pub struct Memory {
+    pub id: i64,
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub revision: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted: bool,
+}
+
+@derive(sql.Row)
+struct MemoryRow {
+    id: i64,
+    scope: str,
+    kind: str,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    revision: i64,
+    created_at: i64,
+    updated_at: i64,
+    deleted: i64,
+}
+
+@derive(sql.Row)
+struct RevisionRow {
+    revision: i64,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    changed_at: i64,
+    action: str,
+}
+
+@derive(sql.Row)
+struct CountRow {
+    total: i64,
+}
+
+@derive(sql.Row)
+struct IdRow {
+    id: i64,
+}
+
+@derive(sql.Row)
+struct RelationRow {
+    id: i64,
+    from_id: i64,
+    to_id: i64,
+    label: str,
+    scope: str,
+    agent: str,
+    created_at: i64,
+}
+
+@derive(sql.Row)
+struct BranchRow {
+    id: i64,
+    scope: str,
+    name: str,
+    head: i64,
+    agent: str,
+    created_at: i64,
+    merged_at: i64,
+}
+
+@derive(sql.Row)
+struct BranchChangeRow {
+    id: i64,
+    branch_id: i64,
+    memory_id: i64,
+    op: str,
+    base_revision: i64,
+    base_deleted: i64,
+    kind: str,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    changed_at: i64,
+}
+
+@derive(sql.Row)
+struct HeadRow {
+    head: i64,
+}
+
+@derive(sql.Row)
+struct MinMemoryIdRow {
+    min_id: i64,
+}
+
+@derive(sql.Row)
+struct MemoryIdRow {
+    id: i64,
+}
+
+@derive(sql.Row)
+struct MetaRow {
+    value: str,
+}
+
+@derive(sql.Row)
+struct TableCountRow {
+    total: i64,
+}
+
+pub struct MigrationInfo {
+    pub from_version: i64,
+    pub to_version: i64,
+    pub migrated: bool,
+}
+
+pub struct Relation {
+    pub id: i64,
+    pub from_id: i64,
+    pub to_id: i64,
+    pub label: str,
+    pub scope: str,
+    pub agent: str,
+    pub created_at: i64,
+}
+
+pub struct Branch {
+    pub id: i64,
+    pub scope: str,
+    pub name: str,
+    pub head: i64,
+    pub agent: str,
+    pub created_at: i64,
+    pub merged_at: i64,
+}
+
+pub struct BranchChange {
+    pub id: i64,
+    pub branch_id: i64,
+    pub memory_id: i64,
+    pub op: str,
+    pub base_revision: i64,
+    pub base_deleted: bool,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub changed_at: i64,
+}
+
+pub struct BranchWrite {
+    pub branch_head: i64,
+    pub change: BranchChange,
+}
+
+pub struct Episode {
+    pub id: i64,
+    pub scope: str,
+    pub source: str,
+    pub agent: str,
+    pub provider: str,
+    pub content: str,
+    pub retention_until: i64,
+    pub created_at: i64,
+    pub deleted: bool,
+}
+
+pub struct Proposal {
+    pub id: i64,
+    pub episode_id: i64,
+    pub scope: str,
+    pub proposal_type: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub from_title: str,
+    pub to_title: str,
+    pub label: str,
+    pub status: str,
+    pub agent: str,
+    pub source: str,
+    pub created_at: i64,
+    pub reviewed_at: i64,
+    pub promoted_memory_id: i64,
+    pub promoted_relation_id: i64,
+}
+
+@derive(sql.Row)
+struct EpisodeRow {
+    id: i64,
+    scope: str,
+    source: str,
+    agent: str,
+    provider: str,
+    content: str,
+    retention_until: i64,
+    created_at: i64,
+    deleted: i64,
+}
+
+@derive(sql.Row)
+struct ProposalRow {
+    id: i64,
+    episode_id: i64,
+    scope: str,
+    proposal_type: str,
+    title: str,
+    body: str,
+    tags: str,
+    from_title: str,
+    to_title: str,
+    label: str,
+    status: str,
+    agent: str,
+    source: str,
+    created_at: i64,
+    reviewed_at: i64,
+    promoted_memory_id: i64,
+    promoted_relation_id: i64,
+}
+
+pub struct DiffEntry {
+    pub memory_id: i64,
+    pub op: str,
+    pub status: str,
+    pub conflict: str,
+    pub before_title: str,
+    pub before_body: str,
+    pub before_tags: str,
+    pub before_revision: i64,
+    pub after_title: str,
+    pub after_body: str,
+    pub after_tags: str,
+}
+
+pub struct MergePreview {
+    pub branch_id: i64,
+    pub scope: str,
+    pub name: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+    pub ready: bool,
+    pub conflicts: i64,
+    pub changes: Vec<DiffEntry>,
+}
+
+pub struct MergeMapping {
+    pub branch_memory_id: i64,
+    pub memory_id: i64,
+    pub action: str,
+}
+
+pub struct MergeResult {
+    pub branch_id: i64,
+    pub scope: str,
+    pub name: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+    pub applied: i64,
+    pub created: i64,
+    pub updated: i64,
+    pub deleted: i64,
+    pub mappings: Vec<MergeMapping>,
+}
+
+@derive(Eq, Show)
+pub enum StoreError {
+    InvalidInput { field: str },
+    NotFound { id: i64 },
+    RevisionConflict { id: i64, expected: i64, actual: i64 },
+    ScopeMismatch { id: i64 },
+    BranchNotFound { id: i64 },
+    BranchClosed { id: i64 },
+    BranchNameConflict { name: str },
+    BranchHeadConflict { id: i64, expected: i64, actual: i64 },
+    TargetHeadConflict { scope: str, expected: i64, actual: i64 },
+    MergeConflict { id: i64, conflicts: i64 },
+    InvalidProvider { provider: str },
+    ProviderFailed { reason: str },
+    ProposalNotFound { id: i64 },
+    ProposalReviewed { id: i64 },
+    Db,
+}
+
+fn to_memory(move row: MemoryRow) -> Memory {
+    Memory {
+        id: row.id,
+        scope: row.scope,
+        kind: row.kind,
+        title: row.title,
+        body: row.body,
+        tags: row.tags,
+        agent: row.agent,
+        source: row.source,
+        revision: row.revision,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+        deleted: row.deleted != 0,
+    }
+}
+
+fn to_relation(move row: RelationRow) -> Relation {
+    Relation {
+        id: row.id,
+        from_id: row.from_id,
+        to_id: row.to_id,
+        label: row.label,
+        scope: row.scope,
+        agent: row.agent,
+        created_at: row.created_at,
+    }
+}
+
+fn to_branch(move row: BranchRow) -> Branch {
+    Branch {
+        id: row.id,
+        scope: row.scope,
+        name: row.name,
+        head: row.head,
+        agent: row.agent,
+        created_at: row.created_at,
+        merged_at: row.merged_at,
+    }
+}
+
+fn to_branch_change(move row: BranchChangeRow) -> BranchChange {
+    BranchChange {
+        id: row.id,
+        branch_id: row.branch_id,
+        memory_id: row.memory_id,
+        op: row.op,
+        base_revision: row.base_revision,
+        base_deleted: row.base_deleted != 0,
+        kind: row.kind,
+        title: row.title,
+        body: row.body,
+        tags: row.tags,
+        agent: row.agent,
+        source: row.source,
+        changed_at: row.changed_at,
+    }
+}
+
+fn to_episode(move row: EpisodeRow) -> Episode {
+    Episode {
+        id: row.id,
+        scope: row.scope,
+        source: row.source,
+        agent: row.agent,
+        provider: row.provider,
+        content: row.content,
+        retention_until: row.retention_until,
+        created_at: row.created_at,
+        deleted: row.deleted != 0,
+    }
+}
+
+fn to_proposal(move row: ProposalRow) -> Proposal {
+    Proposal {
+        id: row.id,
+        episode_id: row.episode_id,
+        scope: row.scope,
+        proposal_type: row.proposal_type,
+        title: row.title,
+        body: row.body,
+        tags: row.tags,
+        from_title: row.from_title,
+        to_title: row.to_title,
+        label: row.label,
+        status: row.status,
+        agent: row.agent,
+        source: row.source,
+        created_at: row.created_at,
+        reviewed_at: row.reviewed_at,
+        promoted_memory_id: row.promoted_memory_id,
+        promoted_relation_id: row.promoted_relation_id,
+    }
+}
+
+fn valid_text(move field: str, value: str, max_len: u64) -> () fails { StoreError } {
+    if value.trim().is_empty() {
+        fail StoreError.InvalidInput { field }
+    }
+    if value.len() > max_len {
+        fail StoreError.InvalidInput { field }
+    }
+}
+
+fn valid_scope(scope: str) -> () fails { StoreError } {
+    valid_text("scope", scope, 128)?
+    if scope.contains(" ") || scope.contains("\n") || scope.contains("\r") || scope.contains("?") || scope.contains("&") || scope.contains("#") {
+        fail StoreError.InvalidInput { field: "scope" }
+    }
+}
+
+pub fn migrate_schema() -> MigrationInfo needs { sql.Db } fails { sql.Error } {
+    let memories_exist = sql.query_one<TableCountRow>(
+        "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name = 'memories'",
+        [],
+    )?.total
+    let meta_exist = sql.query_one<TableCountRow>(
+        "SELECT COUNT(*) AS total FROM sqlite_master WHERE type = 'table' AND name = 'schema_meta'",
+        [],
+    )?.total
+    let from_version: i64 = if meta_exist > 0 {
+        match sql.query_opt<MetaRow>(
+            "SELECT value FROM schema_meta WHERE key = 'schema_version'",
+            [],
+        )? {
+            .Some(row) => try {
+                std.text.parse_i64(row.value)?
+            } catch {
+                _ => 1,
+            },
+            .None => if memories_exist > 0 { 1 } else { 0 },
+        }
+    } else if memories_exist > 0 {
+        1
+    } else {
+        0
+    }
+    sql.exec_script(
+        r#"CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS memories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL,
+    source TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope, deleted);
+CREATE INDEX IF NOT EXISTS idx_memories_kind ON memories(kind, deleted);
+CREATE TABLE IF NOT EXISTS memory_revisions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    memory_id INTEGER NOT NULL,
+    revision INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    source TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    UNIQUE(memory_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_revisions_memory ON memory_revisions(memory_id, revision);
+CREATE TABLE IF NOT EXISTS relations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    from_id INTEGER NOT NULL,
+    to_id INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    UNIQUE(from_id, to_id, label)
+);
+CREATE INDEX IF NOT EXISTS idx_relations_scope ON relations(scope);
+CREATE TABLE IF NOT EXISTS scope_heads (
+    scope TEXT PRIMARY KEY,
+    head INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS memory_branches (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    name TEXT NOT NULL,
+    head INTEGER NOT NULL DEFAULT 0,
+    agent TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    merged_at INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(scope, name)
+);
+CREATE INDEX IF NOT EXISTS idx_branches_scope ON memory_branches(scope, merged_at);
+CREATE TABLE IF NOT EXISTS branch_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    branch_id INTEGER NOT NULL,
+    memory_id INTEGER NOT NULL,
+    op TEXT NOT NULL,
+    base_revision INTEGER NOT NULL DEFAULT 0,
+    base_deleted INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    agent TEXT NOT NULL,
+    source TEXT NOT NULL,
+    changed_at INTEGER NOT NULL,
+    UNIQUE(branch_id, memory_id)
+);
+CREATE INDEX IF NOT EXISTS idx_branch_changes_branch ON branch_changes(branch_id, id);
+CREATE TABLE IF NOT EXISTS branch_merges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    branch_id INTEGER NOT NULL,
+    branch_change_id INTEGER NOT NULL,
+    branch_memory_id INTEGER NOT NULL,
+    memory_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    merged_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_branch_merges_branch ON branch_merges(branch_id);
+CREATE TABLE IF NOT EXISTS episodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    source TEXT NOT NULL,
+    agent TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    content TEXT NOT NULL,
+    retention_until INTEGER NOT NULL,
+    created_at INTEGER NOT NULL,
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_episodes_scope ON episodes(scope, deleted);
+CREATE TABLE IF NOT EXISTS proposals (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    episode_id INTEGER NOT NULL,
+    scope TEXT NOT NULL,
+    proposal_type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    tags TEXT NOT NULL DEFAULT '',
+    from_title TEXT NOT NULL DEFAULT '',
+    to_title TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    agent TEXT NOT NULL,
+    source TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    reviewed_at INTEGER NOT NULL DEFAULT 0,
+    promoted_memory_id INTEGER NOT NULL DEFAULT 0,
+    promoted_relation_id INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_proposals_scope ON proposals(scope, status, id);
+CREATE INDEX IF NOT EXISTS idx_proposals_episode ON proposals(episode_id);
+"#,
+    )?
+    if from_version < 2 {
+        sql.exec(
+            "INSERT INTO scope_heads(scope, head) SELECT scope, COUNT(*) FROM memories GROUP BY scope ON CONFLICT(scope) DO UPDATE SET head = excluded.head",
+            [],
+        )?
+    }
+    let version_text: str = "${SCHEMA_VERSION}"
+    let _ = sql.exec(
+        "INSERT INTO schema_meta(key, value) VALUES('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [sql.text(version_text)],
+    )?
+    MigrationInfo {
+        from_version,
+        to_version: SCHEMA_VERSION,
+        migrated: from_version != SCHEMA_VERSION,
+    }
+}
+
+pub fn init_schema() -> () needs { sql.Db } fails { sql.Error } {
+    let _ = migrate_schema()?
+}
+
+pub fn schema_version() -> i64 needs { sql.Db } fails { sql.Error } {
+    let row = sql.query_one<MetaRow>(
+        "SELECT value FROM schema_meta WHERE key = 'schema_version'",
+        [],
+    )?
+    try {
+        std.text.parse_i64(row.value)?
+    } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow => 0,
+    }
+}
+
+pub fn remember(
+    scope: str,
+    kind: str,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    now: i64,
+) -> Memory needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_text("kind", kind, 64)?
+    valid_text("title", title, 256)?
+    valid_text("body", body, 65_536)?
+    valid_text("agent", agent, 128)?
+    valid_text("source", source, 256)?
+    if tags.len() > 1024 {
+        fail StoreError.InvalidInput { field: "tags" }
+    }
+    sql.tx_write { mut tx =>
+        let id = tx.returning_one<IdRow>(
+            sql"INSERT INTO memories(scope, kind, title, body, tags, agent, source, revision, created_at, updated_at, deleted) VALUES(${scope}, ${kind}, ${title}, ${body}, ${tags}, ${agent}, ${source}, 1, ${now}, ${now}, 0) RETURNING id",
+        )?.id
+        let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${id}, 1, ${title}, ${body}, ${tags}, ${agent}, ${source}, ${now}, 'create')")?
+        bump_scope_head(mut tx, scope)?
+        let saved = tx.query_one<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${id}")?
+        to_memory(saved)
+    }?
+}
+
+pub fn get_memory(id: i64, scope: str) -> Option<Memory> needs { sql.Db } fails { sql.Error } {
+    let rows = sql.query_as<MemoryRow>(
+        "SELECT * FROM memories WHERE id = ? AND scope = ? AND deleted = 0",
+        [sql.int(id), sql.text(scope)],
+    )?
+    match rows.get_view(0) {
+        .Some(r) => .Some(to_memory(r.to_owned())),
+        .None => .None,
+    }
+}
+
+pub fn update_memory(
+    id: i64,
+    scope: str,
+    expected_revision: i64,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    now: i64,
+) -> Memory needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_text("title", title, 256)?
+    valid_text("body", body, 65_536)?
+    valid_text("agent", agent, 128)?
+    valid_text("source", source, 256)?
+    if tags.len() > 1024 {
+        fail StoreError.InvalidInput { field: "tags" }
+    }
+    sql.tx_write { mut tx =>
+        let current = tx.query_opt<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${id} AND deleted = 0")?
+            ?? fail StoreError.NotFound { id }
+        if current.scope != scope {
+            fail StoreError.ScopeMismatch { id }
+        }
+        if current.revision != expected_revision {
+            fail StoreError.RevisionConflict { id, expected: expected_revision, actual: current.revision }
+        }
+        let next_revision = current.revision + 1
+        let _ = tx.exec(sql"UPDATE memories SET title = ${title}, body = ${body}, tags = ${tags}, agent = ${agent}, source = ${source}, revision = ${next_revision}, updated_at = ${now} WHERE id = ${id}")?
+        let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${id}, ${next_revision}, ${title}, ${body}, ${tags}, ${agent}, ${source}, ${now}, 'update')")?
+        bump_scope_head(mut tx, scope)?
+        let saved = tx.query_one<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${id}")?
+        to_memory(saved)
+    }?
+}
+
+pub fn forget_memory(id: i64, scope: str, expected_revision: i64, now: i64) -> () needs { sql.Db } fails { StoreError, sql.Error } {
+    sql.tx_write { mut tx =>
+        let current = tx.query_opt<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${id} AND deleted = 0")?
+            ?? fail StoreError.NotFound { id }
+        if current.scope != scope {
+            fail StoreError.ScopeMismatch { id }
+        }
+        if current.revision != expected_revision {
+            fail StoreError.RevisionConflict { id, expected: expected_revision, actual: current.revision }
+        }
+        let next_revision = current.revision + 1
+        let _ = tx.exec(sql"UPDATE memories SET deleted = 1, revision = ${next_revision}, updated_at = ${now} WHERE id = ${id}")?
+        let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${id}, ${next_revision}, ${current.title}, ${current.body}, ${current.tags}, ${current.agent}, ${current.source}, ${now}, 'forget')")?
+        let _ = tx.exec(sql"DELETE FROM relations WHERE from_id = ${id} OR to_id = ${id}")?
+        bump_scope_head(mut tx, scope)?
+    }?
+}
+
+pub fn recall(
+    scope: str,
+    query: str,
+    kind: str,
+    agent: str,
+    limit: u64,
+) -> Vec<Memory> needs { sql.Db } fails { StoreError, sql.Error } {
+    recall_with_global(scope, query, kind, agent, limit, false)?
+}
+
+pub fn recall_with_global(
+    scope: str,
+    query: str,
+    kind: str,
+    agent: str,
+    limit: u64,
+    include_global: bool,
+) -> Vec<Memory> needs { sql.Db } fails { StoreError, sql.Error } {
+    recall_ranked_with_global(scope, query, kind, agent, limit, false, include_global)?
+}
+
+pub fn recall_ranked(
+    scope: str,
+    query: str,
+    kind: str,
+    agent: str,
+    limit: u64,
+    relevance_order: bool,
+) -> Vec<Memory> needs { sql.Db } fails { StoreError, sql.Error } {
+    recall_ranked_with_global(scope, query, kind, agent, limit, relevance_order, false)?
+}
+
+priv fn recall_ranked_with_global(
+    scope: str,
+    query: str,
+    kind: str,
+    agent: str,
+    limit: u64,
+    relevance_order: bool,
+    include_global: bool,
+) -> Vec<Memory> needs { sql.Db } fails { StoreError, sql.Error } {
+    if scope != "" {
+        valid_scope(scope)?
+    }
+    if limit == 0 || limit > 200 {
+        fail StoreError.InvalidInput { field: "limit" }
+    }
+    let capped = limit
+    let b = sql.begin(6, 160)
+    b.lit("SELECT * FROM memories WHERE deleted = 0")
+    if scope != "" {
+        if include_global && scope != "global" {
+            b.lit(" AND (scope = ")
+            b.val(scope)
+            b.lit(" OR scope = 'global')")
+        } else {
+            b.lit(" AND scope = ")
+            b.val(scope)
+        }
+    }
+    if kind != "" {
+        b.lit(" AND kind = ")
+        b.val(kind)
+    }
+    if agent != "" {
+        b.lit(" AND agent = ")
+        b.val(agent)
+    }
+    let needle_text: str = query.trim()
+    if needle_text != "" {
+        let needle = "%${needle_text}%"
+        b.lit(" AND (title LIKE ")
+        b.val(needle)
+        b.lit(" OR body LIKE ")
+        b.val(needle)
+        b.lit(" OR tags LIKE ")
+        b.val(needle)
+        b.lit(")")
+    }
+    if relevance_order {
+        b.lit(" ORDER BY (CASE WHEN kind = 'fact' THEN 2 WHEN kind = 'decision' THEN 1 ELSE 0 END) DESC, updated_at DESC, id DESC LIMIT ")
+    } else {
+        b.lit(" ORDER BY updated_at DESC, id DESC LIMIT ")
+    }
+    b.val(capped.to_i64())
+    let rows = b.finish().query_as<MemoryRow>()?
+    let out: Vec<Memory> = []
+    for row in rows {
+        out.push(to_memory(row.clone()))
+    }
+    out
+}
+
+pub fn count_memories(scope: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    let q = if scope == "" {
+        sql.frag("SELECT COUNT(*) AS total FROM memories WHERE deleted = 0")
+    } else {
+        sql"SELECT COUNT(*) AS total FROM memories WHERE deleted = 0 AND scope = ${scope}"
+    }
+    sql.Query.query_one<CountRow>(q)?.total
+}
+
+pub fn history(memory_id: i64, scope: str) -> Vec<RevisionRow> needs { sql.Db } fails { StoreError, sql.Error } {
+    let owner = sql.query_opt<MemoryRow>(
+        "SELECT * FROM memories WHERE id = ? AND scope = ?",
+        [sql.int(memory_id), sql.text(scope)],
+    )?
+    if owner.is_none() {
+        fail StoreError.NotFound { id: memory_id }
+    }
+    sql.query_as<RevisionRow>(
+        "SELECT revision, title, body, tags, agent, source, changed_at, action FROM memory_revisions WHERE memory_id = ? ORDER BY revision DESC",
+        [sql.int(memory_id)],
+    )?
+}
+
+pub fn relate(
+    from_id: i64,
+    to_id: i64,
+    label: str,
+    scope: str,
+    agent: str,
+    now: i64,
+) -> Relation needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_text("label", label, 128)?
+    valid_text("agent", agent, 128)?
+    if from_id == to_id {
+        fail StoreError.InvalidInput { field: "to_id" }
+    }
+    sql.tx_write { mut tx =>
+        let from = tx.query_opt<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${from_id} AND deleted = 0")?
+            ?? fail StoreError.NotFound { id: from_id }
+        let to = tx.query_opt<MemoryRow>(sql"SELECT * FROM memories WHERE id = ${to_id} AND deleted = 0")?
+            ?? fail StoreError.NotFound { id: to_id }
+        if from.scope != scope || to.scope != scope {
+            fail StoreError.ScopeMismatch { id: from_id }
+        }
+        let _ = tx.exec(sql"INSERT OR IGNORE INTO relations(from_id, to_id, label, scope, agent, created_at) VALUES(${from_id}, ${to_id}, ${label}, ${scope}, ${agent}, ${now})")?
+        let row = tx.query_one<RelationRow>(sql"SELECT * FROM relations WHERE from_id = ${from_id} AND to_id = ${to_id} AND label = ${label}")?
+        to_relation(row)
+    }?
+}
+
+pub fn list_relations(scope: str, limit: u64) -> Vec<Relation> needs { sql.Db } fails { StoreError, sql.Error } {
+    if limit == 0 || limit > 500 {
+        fail StoreError.InvalidInput { field: "limit" }
+    }
+    let capped = limit
+    let b = sql.begin(2, 200)
+    b.lit("SELECT r.* FROM relations r JOIN memories a ON a.id = r.from_id JOIN memories b ON b.id = r.to_id WHERE a.deleted = 0 AND b.deleted = 0")
+    if scope != "" {
+        b.lit(" AND r.scope = ")
+        b.val(scope)
+    }
+    b.lit(" ORDER BY r.id DESC LIMIT ")
+    b.val(capped.to_i64())
+    let rows = b.finish().query_as<RelationRow>()?
+    let out: Vec<Relation> = []
+    for row in rows {
+        out.push(to_relation(row.clone()))
+    }
+    out
+}
+
+pub fn unrelate(relation_id: i64, scope: str) -> () needs { sql.Db } fails { StoreError, sql.Error } {
+    let existing = sql.query_opt<RelationRow>(
+        "SELECT * FROM relations WHERE id = ? AND scope = ?",
+        [sql.int(relation_id), sql.text(scope)],
+    )?
+    if existing.is_none() {
+        fail StoreError.NotFound { id: relation_id }
+    }
+    let _ = sql.exec("DELETE FROM relations WHERE id = ?", [sql.int(relation_id)])?
+}
+
+fn valid_branch_name(name: str) -> () fails { StoreError } {
+    valid_text("name", name, 128)?
+    if name.contains(" ") || name.contains("\n") || name.contains("\r") || name.contains("?") || name.contains("&") || name.contains("#") {
+        fail StoreError.InvalidInput { field: "name" }
+    }
+}
+
+fn scope_head(scope: str) -> i64 needs { sql.Db } fails { sql.Error } {
+    match sql.query_opt<HeadRow>(
+        "SELECT head FROM scope_heads WHERE scope = ?",
+        [sql.text(scope)],
+    )? {
+        .Some(row) => row.head,
+        .None => 0,
+    }
+}
+
+fn bump_scope_head(mut tx: sql.Tx, scope: str) -> () needs { sql.Db } fails { sql.Error } {
+    let _ = tx.exec(
+        sql"INSERT INTO scope_heads(scope, head) VALUES(${scope}, 1)
+        ON CONFLICT(scope) DO UPDATE SET head = scope_heads.head + 1",
+    )?
+}
+
+pub fn list_branches(scope: str) -> Vec<Branch> needs { sql.Db } fails { StoreError, sql.Error } {
+    if scope != "" {
+        valid_scope(scope)?
+    }
+    let rows = if scope == "" {
+        sql.query_as<BranchRow>("SELECT * FROM memory_branches ORDER BY id DESC", [])?
+    } else {
+        sql.query_as<BranchRow>(
+            "SELECT * FROM memory_branches WHERE scope = ? ORDER BY id DESC",
+            [sql.text(scope)],
+        )?
+    }
+    let out: Vec<Branch> = []
+    for row in rows {
+        out.push(to_branch(row.clone()))
+    }
+    out
+}
+
+pub fn get_branch(branch_id: i64, scope: str) -> Option<Branch> needs { sql.Db } fails { sql.Error } {
+    match sql.query_opt<BranchRow>(
+        "SELECT * FROM memory_branches WHERE id = ? AND scope = ?",
+        [sql.int(branch_id), sql.text(scope)],
+    )? {
+        .Some(row) => .Some(to_branch(row)),
+        .None => .None,
+    }
+}
+
+pub fn create_branch(scope: str, name: str, agent: str, now: i64) -> Branch needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_branch_name(name)?
+    valid_text("agent", agent, 128)?
+    if sql.query_opt<BranchRow>(
+        "SELECT * FROM memory_branches WHERE scope = ? AND name = ?",
+        [sql.text(scope), sql.text(name)],
+    )?.is_some() {
+        fail StoreError.BranchNameConflict { name: name.clone() }
+    }
+    let id = sql.tx_write { mut tx =>
+        tx.returning_one<IdRow>(
+            sql"INSERT INTO memory_branches(scope, name, head, agent, created_at, merged_at) VALUES(${scope}, ${name}, 0, ${agent}, ${now}, 0) RETURNING id",
+        )?.id
+    }?
+    let row = sql.query_one<BranchRow>(
+        "SELECT * FROM memory_branches WHERE id = ?",
+        [sql.int(id)],
+    )?
+    to_branch(row)
+}
+
+fn evaluate_change(move change: BranchChange, main: Option<MemoryRow>) -> DiffEntry {
+    let op = change.op.clone()
+    if change.memory_id < 0 {
+        return DiffEntry {
+            memory_id: change.memory_id,
+            op: "create",
+            status: "ready",
+            conflict: "",
+            before_title: "",
+            before_body: "",
+            before_tags: "",
+            before_revision: 0,
+            after_title: if op == "forget" { "" } else { change.title },
+            after_body: if op == "forget" { "" } else { change.body },
+            after_tags: if op == "forget" { "" } else { change.tags },
+        }
+    }
+    match main {
+        .None => DiffEntry {
+            memory_id: change.memory_id,
+            op: op.clone(),
+            status: "conflict",
+            conflict: "missing_base",
+            before_title: "",
+            before_body: "",
+            before_tags: "",
+            before_revision: 0,
+            after_title: if op == "forget" { "" } else { change.title },
+            after_body: if op == "forget" { "" } else { change.body },
+            after_tags: if op == "forget" { "" } else { change.tags },
+        },
+        .Some(row) => {
+            let deleted: bool = row.deleted != 0
+            let stale: bool = row.revision != change.base_revision
+            let conflict_reason: str = if deleted {
+                "base_deleted"
+            } else if stale {
+                "stale_base_revision"
+            } else {
+                ""
+            }
+            let status: str = if deleted || stale { "conflict" } else { "ready" }
+            DiffEntry {
+                memory_id: change.memory_id,
+                op: op.clone(),
+                status,
+                conflict: conflict_reason,
+                before_title: row.title,
+                before_body: row.body,
+                before_tags: row.tags,
+                before_revision: row.revision,
+                after_title: if op == "forget" { "" } else { change.title },
+                after_body: if op == "forget" { "" } else { change.body },
+                after_tags: if op == "forget" { "" } else { change.tags },
+            }
+        },
+    }
+}
+
+pub fn preview_branch(branch_id: i64, scope: str) -> MergePreview needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    let branch = sql.query_opt<BranchRow>(
+        "SELECT * FROM memory_branches WHERE id = ? AND scope = ?",
+        [sql.int(branch_id), sql.text(scope)],
+    )? ?? fail StoreError.BranchNotFound { id: branch_id }
+    if branch.merged_at != 0 {
+        fail StoreError.BranchClosed { id: branch_id }
+    }
+    let rows = sql.query_as<BranchChangeRow>(
+        "SELECT * FROM branch_changes WHERE branch_id = ? ORDER BY id ASC",
+        [sql.int(branch_id)],
+    )?
+    let entries: Vec<DiffEntry> = []
+    let conflicts: i64 = 0
+    for row in rows {
+        let change = to_branch_change(row.clone())
+        if change.memory_id < 0 && change.op == "forget" {
+            continue
+        }
+        let main: Option<MemoryRow> = if change.memory_id > 0 {
+            sql.query_opt<MemoryRow>(
+                "SELECT * FROM memories WHERE id = ? AND scope = ?",
+                [sql.int(change.memory_id), sql.text(scope)],
+            )?
+        } else {
+            .None
+        }
+        let entry = evaluate_change(move change, main)
+        if entry.status != "ready" {
+            conflicts += 1
+        }
+        entries.push(entry)
+    }
+    let target = scope_head(scope)?
+    MergePreview {
+        branch_id: branch_id,
+        scope: scope.clone(),
+        name: branch.name,
+        branch_head: branch.head,
+        target_head: target,
+        ready: conflicts == 0,
+        conflicts,
+        changes: entries,
+    }
+}
+
+fn valid_memory_fields(kind: str, title: str, body: str, tags: str, agent: str, source: str) -> () fails { StoreError } {
+    valid_text("kind", kind, 64)?
+    valid_text("title", title, 256)?
+    valid_text("body", body, 65_536)?
+    valid_text("agent", agent, 128)?
+    valid_text("source", source, 256)?
+    if tags.len() > 1024 {
+        fail StoreError.InvalidInput { field: "tags" }
+    }
+}
+
+pub fn branch_remember(
+    branch_id: i64,
+    scope: str,
+    kind: str,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    now: i64,
+) -> BranchWrite needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_memory_fields(kind, title, body, tags, agent, source)?
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.scope != scope {
+            fail StoreError.BranchNotFound { id: branch_id }
+        }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        let min_row = tx.query_one<MinMemoryIdRow>(
+            sql"SELECT COALESCE(MIN(memory_id), 0) AS min_id FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id < 0",
+        )?
+        let new_memory_id: i64 = if min_row.min_id == 0 {
+            -(branch_id * 1_000_000 + 1)
+        } else {
+            min_row.min_id - 1
+        }
+        let _ = tx.exec(
+            sql"INSERT INTO branch_changes(branch_id, memory_id, op, base_revision, base_deleted, kind, title, body, tags, agent, source, changed_at) VALUES(${branch_id}, ${new_memory_id}, 'create', 0, 0, ${kind}, ${title}, ${body}, ${tags}, ${agent}, ${source}, ${now})",
+        )?
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1 WHERE id = ${branch_id}")?
+        let saved = tx.query_one<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id = ${new_memory_id}",
+        )?
+        let head = tx.query_one<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )?.head
+        BranchWrite {
+            branch_head: head,
+            change: to_branch_change(saved),
+        }
+    }?
+}
+
+pub fn branch_update(
+    branch_id: i64,
+    scope: str,
+    memory_id: i64,
+    expected_revision: i64,
+    kind: str,
+    title: str,
+    body: str,
+    tags: str,
+    agent: str,
+    source: str,
+    now: i64,
+) -> BranchWrite needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_memory_fields(kind, title, body, tags, agent, source)?
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.scope != scope {
+            fail StoreError.BranchNotFound { id: branch_id }
+        }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        let existing = tx.query_opt<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id = ${memory_id}",
+        )?
+        if memory_id < 0 {
+            let prev = existing ?? fail StoreError.NotFound { id: memory_id }
+            let _ = tx.exec(
+                sql"UPDATE branch_changes SET op = 'create', kind = ${kind}, title = ${title}, body = ${body}, tags = ${tags}, agent = ${agent}, source = ${source}, changed_at = ${now} WHERE id = ${prev.id}",
+            )?
+        } else {
+            match existing {
+                .Some(prev) => {
+                    if prev.base_revision != expected_revision {
+                        fail StoreError.RevisionConflict {
+                            id: memory_id,
+                            expected: expected_revision,
+                            actual: prev.base_revision,
+                        }
+                    }
+                    let _ = tx.exec(
+                        sql"UPDATE branch_changes SET op = 'update', kind = ${kind}, title = ${title}, body = ${body}, tags = ${tags}, agent = ${agent}, source = ${source}, changed_at = ${now} WHERE id = ${prev.id}",
+                    )?
+                },
+                .None => {
+                    let current = tx.query_opt<MemoryRow>(
+                        sql"SELECT * FROM memories WHERE id = ${memory_id} AND deleted = 0",
+                    )? ?? fail StoreError.NotFound { id: memory_id }
+                    if current.scope != scope {
+                        fail StoreError.ScopeMismatch { id: memory_id }
+                    }
+                    if current.revision != expected_revision {
+                        fail StoreError.RevisionConflict {
+                            id: memory_id,
+                            expected: expected_revision,
+                            actual: current.revision,
+                        }
+                    }
+                    let _ = tx.exec(
+                        sql"INSERT INTO branch_changes(branch_id, memory_id, op, base_revision, base_deleted, kind, title, body, tags, agent, source, changed_at) VALUES(${branch_id}, ${memory_id}, 'update', ${current.revision}, 0, ${kind}, ${title}, ${body}, ${tags}, ${agent}, ${source}, ${now})",
+                    )?
+                },
+            }
+        }
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1 WHERE id = ${branch_id}")?
+        let saved = tx.query_one<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id = ${memory_id}",
+        )?
+        let head = tx.query_one<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )?.head
+        BranchWrite {
+            branch_head: head,
+            change: to_branch_change(saved),
+        }
+    }?
+}
+
+pub fn branch_forget(
+    branch_id: i64,
+    scope: str,
+    memory_id: i64,
+    expected_revision: i64,
+    now: i64,
+) -> BranchWrite needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.scope != scope {
+            fail StoreError.BranchNotFound { id: branch_id }
+        }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        let existing = tx.query_opt<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id = ${memory_id}",
+        )?
+        if memory_id < 0 {
+            let prev = existing ?? fail StoreError.NotFound { id: memory_id }
+            let _ = tx.exec(
+                sql"UPDATE branch_changes SET op = 'forget', changed_at = ${now} WHERE id = ${prev.id}",
+            )?
+        } else {
+            match existing {
+                .Some(prev) => {
+                    if prev.base_revision != expected_revision {
+                        fail StoreError.RevisionConflict {
+                            id: memory_id,
+                            expected: expected_revision,
+                            actual: prev.base_revision,
+                        }
+                    }
+                    let _ = tx.exec(
+                        sql"UPDATE branch_changes SET op = 'forget', changed_at = ${now} WHERE id = ${prev.id}",
+                    )?
+                },
+                .None => {
+                    let current = tx.query_opt<MemoryRow>(
+                        sql"SELECT * FROM memories WHERE id = ${memory_id} AND deleted = 0",
+                    )? ?? fail StoreError.NotFound { id: memory_id }
+                    if current.scope != scope {
+                        fail StoreError.ScopeMismatch { id: memory_id }
+                    }
+                    if current.revision != expected_revision {
+                        fail StoreError.RevisionConflict {
+                            id: memory_id,
+                            expected: expected_revision,
+                            actual: current.revision,
+                        }
+                    }
+                    let _ = tx.exec(
+                        sql"INSERT INTO branch_changes(branch_id, memory_id, op, base_revision, base_deleted, kind, title, body, tags, agent, source, changed_at) VALUES(${branch_id}, ${memory_id}, 'forget', ${current.revision}, 0, ${current.kind}, ${current.title}, ${current.body}, ${current.tags}, ${current.agent}, ${current.source}, ${now})",
+                    )?
+                },
+            }
+        }
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1 WHERE id = ${branch_id}")?
+        let saved = tx.query_one<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} AND memory_id = ${memory_id}",
+        )?
+        let head = tx.query_one<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id}",
+        )?.head
+        BranchWrite {
+            branch_head: head,
+            change: to_branch_change(saved),
+        }
+    }?
+}
+
+pub fn merge_branch(
+    branch_id: i64,
+    scope: str,
+    expected_branch_head: i64,
+    expected_target_head: i64,
+    now: i64,
+) -> MergeResult needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id} AND scope = ${scope}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        if branch.head != expected_branch_head {
+            fail StoreError.BranchHeadConflict {
+                id: branch_id,
+                expected: expected_branch_head,
+                actual: branch.head,
+            }
+        }
+        let target = match tx.query_opt<HeadRow>(
+            sql"SELECT head FROM scope_heads WHERE scope = ${scope}",
+        )? {
+            .Some(row) => row.head,
+            .None => 0,
+        }
+        if target != expected_target_head {
+            fail StoreError.TargetHeadConflict {
+                scope: scope.clone(),
+                expected: expected_target_head,
+                actual: target,
+            }
+        }
+        let rows = tx.query_as<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} ORDER BY id ASC",
+        )?
+        let mappings: Vec<MergeMapping> = []
+        let conflicts: i64 = 0
+        let created: i64 = 0
+        let updated: i64 = 0
+        let deleted: i64 = 0
+        for row in rows {
+            let change = to_branch_change(row.clone())
+            if change.memory_id < 0 && change.op == "forget" {
+                let _ = tx.exec(sql"INSERT INTO branch_merges(branch_id, branch_change_id, branch_memory_id, memory_id, action, merged_at) VALUES(${branch_id}, ${change.id}, ${change.memory_id}, 0, 'skip', ${now})")?
+                continue
+            }
+            let initial_id: i64 = change.memory_id
+            let applied_memory_id: i64 = initial_id
+            let action: str = change.op.clone()
+            if change.memory_id < 0 {
+                applied_memory_id = tx.returning_one<IdRow>(
+                    sql"INSERT INTO memories(scope, kind, title, body, tags, agent, source, revision, created_at, updated_at, deleted) VALUES(${scope}, ${change.kind}, ${change.title}, ${change.body}, ${change.tags}, ${change.agent}, ${change.source}, 1, ${now}, ${now}, 0) RETURNING id",
+                )?.id
+                let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${applied_memory_id}, 1, ${change.title}, ${change.body}, ${change.tags}, ${change.agent}, ${change.source}, ${now}, 'create')")?
+                created += 1
+            } else {
+                let current = tx.query_opt<MemoryRow>(
+                    sql"SELECT * FROM memories WHERE id = ${change.memory_id} AND scope = ${scope}",
+                )?
+                if current.is_none() || (current ?? fail StoreError.NotFound { id: change.memory_id }).revision != change.base_revision {
+                    conflicts += 1
+                    continue
+                }
+                let base = current ?? fail StoreError.NotFound { id: change.memory_id }
+                let next_revision = base.revision + 1
+                if action == "update" {
+                    let _ = tx.exec(sql"UPDATE memories SET kind = ${change.kind}, title = ${change.title}, body = ${change.body}, tags = ${change.tags}, agent = ${change.agent}, source = ${change.source}, revision = ${next_revision}, updated_at = ${now} WHERE id = ${applied_memory_id}")?
+                    let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${applied_memory_id}, ${next_revision}, ${change.title}, ${change.body}, ${change.tags}, ${change.agent}, ${change.source}, ${now}, 'update')")?
+                    updated += 1
+                } else if action == "forget" {
+                    let _ = tx.exec(sql"UPDATE memories SET deleted = 1, revision = ${next_revision}, updated_at = ${now} WHERE id = ${applied_memory_id}")?
+                    let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${applied_memory_id}, ${next_revision}, ${base.title}, ${base.body}, ${base.tags}, ${base.agent}, ${base.source}, ${now}, 'forget')")?
+                    let _ = tx.exec(sql"DELETE FROM relations WHERE from_id = ${applied_memory_id} OR to_id = ${applied_memory_id}")?
+                    deleted += 1
+                }
+            }
+            let _ = tx.exec(sql"INSERT INTO branch_merges(branch_id, branch_change_id, branch_memory_id, memory_id, action, merged_at) VALUES(${branch_id}, ${change.id}, ${change.memory_id}, ${applied_memory_id}, ${action}, ${now})")?
+            bump_scope_head(mut tx, scope)?
+            mappings.push(MergeMapping {
+                branch_memory_id: change.memory_id,
+                memory_id: applied_memory_id,
+                action: action.clone(),
+            })
+        }
+        if conflicts > 0 {
+            fail StoreError.MergeConflict { id: branch_id, conflicts }
+        }
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1, merged_at = ${now} WHERE id = ${branch_id}")?
+        MergeResult {
+            branch_id,
+            scope: scope.clone(),
+            name: branch.name,
+            branch_head: expected_branch_head,
+            target_head: target + created + updated + deleted,
+            applied: created + updated + deleted,
+            created,
+            updated,
+            deleted,
+            mappings,
+        }
+    }?
+}
+
+pub fn abort_branch(branch_id: i64, scope: str, now: i64) -> Branch needs { sql.Db } fails { StoreError, sql.Error } {
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id} AND scope = ${scope}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1, merged_at = ${now} WHERE id = ${branch_id}")?
+        to_branch(tx.query_one<BranchRow>(sql"SELECT * FROM memory_branches WHERE id = ${branch_id}")?)
+    }?
+}
+
+pub fn rebase_branch(branch_id: i64, scope: str, now: i64) -> MergePreview needs { sql.Db } fails { StoreError, sql.Error } {
+    sql.tx_write { mut tx =>
+        let branch = tx.query_opt<BranchRow>(
+            sql"SELECT * FROM memory_branches WHERE id = ${branch_id} AND scope = ${scope}",
+        )? ?? fail StoreError.BranchNotFound { id: branch_id }
+        if branch.merged_at != 0 {
+            fail StoreError.BranchClosed { id: branch_id }
+        }
+        let rows = tx.query_as<BranchChangeRow>(
+            sql"SELECT * FROM branch_changes WHERE branch_id = ${branch_id} ORDER BY id ASC",
+        )?
+        for row in rows {
+            let change = to_branch_change(row.clone())
+            if change.memory_id <= 0 {
+                continue
+            }
+            let current = tx.query_opt<MemoryRow>(
+                sql"SELECT * FROM memories WHERE id = ${change.memory_id} AND scope = ${scope}",
+            )?
+            if current.is_some() {
+                let base = current ?? fail StoreError.NotFound { id: change.memory_id }
+                if base.deleted == 0 && base.revision != change.base_revision {
+                    let _ = tx.exec(sql"UPDATE branch_changes SET base_revision = ${base.revision}, changed_at = ${now} WHERE id = ${change.id}")?
+                }
+            }
+        }
+        let _ = tx.exec(sql"UPDATE memory_branches SET head = head + 1 WHERE id = ${branch_id}")?
+    }?
+    preview_branch(branch_id, scope)?
+}
+
+fn strip_private_spans(text: str) -> str {
+    let out: str = text.clone()
+    while true {
+        let start: u64 = match try out.find("<private>") {
+            .Ok(index) => index,
+            .Err(std.NotFound { .. }) => break,
+        }
+        let end: u64 = match try out.find_from("</private>", start + 9) {
+            .Ok(index) => index + 10,
+            .Err(std.NotFound { .. }) => out.len(),
+        }
+        out = "${out[0..start]}[REDACTED]${out[end..]}"
+    }
+    out
+}
+
+fn redact_text(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.new()
+    let stripped: str = strip_private_spans(text)
+    let lines: Vec<str> = stripped.split("\n")
+    let i: u64 = 0
+    while i < lines.len() {
+        let line: str = lines[i].trim()
+        let lower: str = std.text.ascii_lower_str(line)
+        let secret: bool = lower.contains("api_key")
+            || lower.contains("api key")
+            || lower.contains("secret")
+            || lower.contains("passw")
+            || lower.contains("passwd")
+            || lower.contains("token=")
+            || lower.contains("token:")
+            || lower.contains("bearer ")
+            || lower.contains("private key")
+            || lower.contains("private:")
+            || lower.contains("<private")
+            || lower.contains("authorization:")
+        if i > 0 {
+            out.push_str("\n")
+        }
+        if secret {
+            out.push_str("[REDACTED]")
+        } else {
+            out.push_str(line)
+        }
+        i += 1
+    }
+    std.text.from_utf8_lossy(std.bytes.Bytes.into_vec(move out))
+}
+
+pub fn redact_episode(text: str) -> str {
+    redact_text(text)
+}
+
+pub fn store_episode(
+    scope: str,
+    source: str,
+    agent: str,
+    provider: str,
+    content: str,
+    retention_days: i64,
+    now: i64,
+) -> Episode needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_scope(scope)?
+    valid_text("source", source, 256)?
+    valid_text("agent", agent, 128)?
+    valid_text("provider", provider, 128)?
+    if provider != "deterministic" && provider != "command" {
+        fail StoreError.InvalidProvider { provider: provider.clone() }
+    }
+    valid_text("content", content, 65_536)?
+    if retention_days < 1 || retention_days > 365 {
+        fail StoreError.InvalidInput { field: "retention_days" }
+    }
+    let sanitized: str = redact_episode(content)
+    let retention_until: i64 = now + retention_days * 86_400_000
+    sql.tx_write { mut tx =>
+        let row = tx.returning_one<EpisodeRow>(
+            sql"INSERT INTO episodes(scope, source, agent, provider, content, retention_until, created_at, deleted) VALUES(${scope}, ${source}, ${agent}, ${provider}, ${sanitized}, ${retention_until}, ${now}, 0) RETURNING *",
+        )?
+        to_episode(row)
+    }?
+}
+
+pub fn get_episode(episode_id: i64, scope: str) -> Option<Episode> needs { sql.Db } fails { sql.Error } {
+    match sql.query_opt<EpisodeRow>(
+        "SELECT * FROM episodes WHERE id = ? AND scope = ? AND deleted = 0",
+        [sql.int(episode_id), sql.text(scope)],
+    )? {
+        .Some(row) => .Some(to_episode(row)),
+        .None => .None,
+    }
+}
+
+pub fn delete_episode(episode_id: i64, scope: str) -> () needs { sql.Db } fails { StoreError, sql.Error } {
+    sql.tx_write { mut tx =>
+        let row = tx.query_opt<EpisodeRow>(
+            sql"SELECT * FROM episodes WHERE id = ${episode_id} AND scope = ${scope} AND deleted = 0",
+        )? ?? fail StoreError.NotFound { id: episode_id }
+        let _ = tx.exec(sql"UPDATE episodes SET deleted = 1 WHERE id = ${episode_id}")?
+        let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${row.created_at} WHERE episode_id = ${episode_id} AND status = 'pending'")?
+    }?
+}
+
+pub fn purge_expired_episodes(now: i64) -> i64 needs { sql.Db } fails { sql.Error } {
+    sql.tx_write { mut tx =>
+        let expired = tx.query_as<IdRow>(
+            sql"SELECT id FROM episodes WHERE deleted = 0 AND retention_until <= ${now}",
+        )?
+        let count: i64 = expired.len().to_i64()
+        for row in expired {
+            let _ = tx.exec(sql"UPDATE episodes SET deleted = 1 WHERE id = ${row.id}")?
+            let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${now} WHERE episode_id = ${row.id} AND status = 'pending'")?
+        }
+        count
+    }?
+}
+
+fn stage_proposals(
+    mut tx: sql.Tx,
+    episode_id: i64,
+    scope: str,
+    agent: str,
+    content: str,
+    now: i64,
+) -> Vec<Proposal> needs { sql.Db } fails { StoreError, sql.Error } {
+    let lines: Vec<str> = content.split("\n")
+    let out: Vec<Proposal> = []
+    for raw in lines {
+        let line: str = raw.trim()
+        if line.len() < 8 || line.len() > 240 {
+            continue
+        }
+        let lower: str = std.text.ascii_lower_str(line)
+        if lower.contains("[redacted]") && line.len() < 24 {
+            continue
+        }
+        if line.starts_with("@relation") {
+            let fields: Vec<str> = line.split("|")
+            if fields.len() == 4 && fields[0].trim() == "@relation" {
+                let from_title: str = fields[1].trim()
+                let label: str = fields[2].trim()
+                let to_title: str = fields[3].trim()
+                let valid_fields: bool = from_title.len() > 0
+                    && from_title.len() <= 256
+                    && label.len() > 0
+                    && label.len() <= 128
+                    && to_title.len() > 0
+                    && to_title.len() <= 256
+                    && from_title != to_title
+                if valid_fields {
+                    let source: str = "proposal:${episode_id}"
+                    let row = tx.returning_one<ProposalRow>(
+                        sql"INSERT INTO proposals(episode_id, scope, proposal_type, title, body, tags, from_title, to_title, label, status, agent, source, created_at, reviewed_at, promoted_memory_id, promoted_relation_id) VALUES(${episode_id}, ${scope}, 'relation', 'Relation proposal', ${line}, '', ${from_title}, ${to_title}, ${label}, 'pending', ${agent}, ${source}, ${now}, 0, 0, 0) RETURNING *",
+                    )?
+                    out.push(to_proposal(row))
+                }
+            }
+            continue
+        }
+        let title: str = line[0..if line.len() > 120 { 120 } else { line.len() }].clone()
+        let source: str = "proposal:${episode_id}"
+        let row = tx.returning_one<ProposalRow>(
+            sql"INSERT INTO proposals(episode_id, scope, proposal_type, title, body, tags, from_title, to_title, label, status, agent, source, created_at, reviewed_at, promoted_memory_id, promoted_relation_id) VALUES(${episode_id}, ${scope}, 'fact', ${title}, ${line}, '', '', '', '', 'pending', ${agent}, ${source}, ${now}, 0, 0, 0) RETURNING *",
+        )?
+        out.push(to_proposal(row))
+    }
+    out
+}
+
+pub fn distill_episode(episode_id: i64, scope: str, agent: str, now: i64) -> Vec<Proposal> needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_text("agent", agent, 128)?
+    sql.tx_write { mut tx =>
+        let episode = tx.query_opt<EpisodeRow>(
+            sql"SELECT * FROM episodes WHERE id = ${episode_id} AND scope = ${scope} AND deleted = 0",
+        )? ?? fail StoreError.NotFound { id: episode_id }
+        if episode.retention_until <= now {
+            fail StoreError.InvalidInput { field: "retention_until" }
+        }
+        stage_proposals(mut tx, episode.id, scope, agent, episode.content, now)?
+    }?
+}
+
+pub fn distill_episode_text(
+    episode_id: i64,
+    scope: str,
+    agent: str,
+    text: str,
+    now: i64,
+) -> Vec<Proposal> needs { sql.Db } fails { StoreError, sql.Error } {
+    valid_text("agent", agent, 128)?
+    valid_text("text", text, 65_536)?
+    let clean: str = redact_episode(text)
+    sql.tx_write { mut tx =>
+        let episode = tx.query_opt<EpisodeRow>(
+            sql"SELECT * FROM episodes WHERE id = ${episode_id} AND scope = ${scope} AND deleted = 0",
+        )? ?? fail StoreError.NotFound { id: episode_id }
+        if episode.retention_until <= now {
+            fail StoreError.InvalidInput { field: "retention_until" }
+        }
+        stage_proposals(mut tx, episode.id, scope, agent, clean, now)?
+    }?
+}
+
+pub fn list_proposals(scope: str, status: str, limit: u64) -> Vec<Proposal> needs { sql.Db } fails { StoreError, sql.Error } {
+    if limit == 0 || limit > 200 {
+        fail StoreError.InvalidInput { field: "limit" }
+    }
+    if status != "" && status != "pending" && status != "promoted" && status != "rejected" {
+        fail StoreError.InvalidInput { field: "status" }
+    }
+    let b = sql.begin(4, 160)
+    b.lit("SELECT * FROM proposals WHERE 1 = 1")
+    if scope != "" {
+        b.lit(" AND scope = ")
+        b.val(scope)
+    }
+    if status != "" {
+        b.lit(" AND status = ")
+        b.val(status)
+    }
+    b.lit(" ORDER BY id DESC LIMIT ")
+    b.val(limit.to_i64())
+    let rows = b.finish().query_as<ProposalRow>()?
+    let out: Vec<Proposal> = []
+    for row in rows {
+        out.push(to_proposal(row.clone()))
+    }
+    out
+}
+
+pub fn review_proposal(
+    proposal_id: i64,
+    scope: str,
+    decision: str,
+    now: i64,
+) -> Proposal needs { sql.Db } fails { StoreError, sql.Error } {
+    if decision != "promote" && decision != "reject" {
+        fail StoreError.InvalidInput { field: "decision" }
+    }
+    sql.tx_write { mut tx =>
+        let proposal = tx.query_opt<ProposalRow>(
+            sql"SELECT * FROM proposals WHERE id = ${proposal_id} AND scope = ${scope}",
+        )? ?? fail StoreError.ProposalNotFound { id: proposal_id }
+        if proposal.status != "pending" {
+            fail StoreError.ProposalReviewed { id: proposal_id }
+        }
+        let promoted_memory_id: i64 = 0
+        let promoted_relation_id: i64 = 0
+        if decision == "promote" {
+            let _episode = tx.query_opt<EpisodeRow>(
+                sql"SELECT * FROM episodes WHERE id = ${proposal.episode_id}",
+            )? ?? fail StoreError.NotFound { id: proposal.episode_id }
+            if proposal.proposal_type == "relation" {
+                let from_matches = tx.query_as<IdRow>(
+                    sql"SELECT id FROM memories WHERE scope = ${scope} AND title = ${proposal.from_title} AND deleted = 0 ORDER BY id LIMIT 2",
+                )?
+                if from_matches.len() != 1 {
+                    fail StoreError.InvalidInput { field: "from_title" }
+                }
+                let to_matches = tx.query_as<IdRow>(
+                    sql"SELECT id FROM memories WHERE scope = ${scope} AND title = ${proposal.to_title} AND deleted = 0 ORDER BY id LIMIT 2",
+                )?
+                if to_matches.len() != 1 {
+                    fail StoreError.InvalidInput { field: "to_title" }
+                }
+                let from_id = from_matches[0].id
+                let to_id = to_matches[0].id
+                if from_id == to_id {
+                    fail StoreError.InvalidInput { field: "relation_endpoints" }
+                }
+                let _ = tx.exec(sql"INSERT OR IGNORE INTO relations(from_id, to_id, label, scope, agent, created_at) VALUES(${from_id}, ${to_id}, ${proposal.label}, ${scope}, ${proposal.agent}, ${now})")?
+                promoted_relation_id = tx.query_one<IdRow>(
+                    sql"SELECT id FROM relations WHERE from_id = ${from_id} AND to_id = ${to_id} AND label = ${proposal.label}",
+                )?.id
+            } else {
+                let created = tx.returning_one<IdRow>(
+                    sql"INSERT INTO memories(scope, kind, title, body, tags, agent, source, revision, created_at, updated_at, deleted) VALUES(${scope}, 'proposal', ${proposal.title}, ${proposal.body}, '', ${proposal.agent}, ${proposal.source}, 1, ${now}, ${now}, 0) RETURNING id",
+                )?.id
+                let _ = tx.exec(sql"INSERT INTO memory_revisions(memory_id, revision, title, body, tags, agent, source, changed_at, action) VALUES(${created}, 1, ${proposal.title}, ${proposal.body}, '', ${proposal.agent}, ${proposal.source}, ${now}, 'promote_proposal')")?
+                bump_scope_head(mut tx, scope)?
+                promoted_memory_id = created
+            }
+        }
+        let status: str = if decision == "promote" { "promoted" } else { "rejected" }
+        let row = tx.returning_one<ProposalRow>(
+            sql"UPDATE proposals SET status = ${status}, reviewed_at = ${now}, promoted_memory_id = ${promoted_memory_id}, promoted_relation_id = ${promoted_relation_id} WHERE id = ${proposal_id} RETURNING *",
+        )?
+        to_proposal(row)
+    }?
+}

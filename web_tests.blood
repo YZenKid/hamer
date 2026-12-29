@@ -1,0 +1,435 @@
+namespace blood_agent_memory.web_tests
+
+fn loopback_get(target: str) -> http.ClientResponse needs { http.Call } fails { http.ClientError } {
+    http.Call.execute(http.ClientRequest.get("http://localhost$target"))?
+}
+
+fn response_text(move resp: http.Response) -> str {
+    std.text.from_utf8_lossy(http.Body.as_bytes(resp.body))
+}
+
+test "dashboard html contains expected controls and safe rendering markers" {
+    let page: str = blood_agent_memory.ui.dashboard_html()
+    assert page.contains("<!DOCTYPE html>")
+    assert page.contains("Hamer")
+    assert page.contains("id=\"filter-form\"")
+    assert page.contains("id=\"summary-count\"")
+    assert page.contains("id=\"memory-list\"")
+    assert page.contains("id=\"detail-body\"")
+    assert page.contains("id=\"history-body\"")
+    assert page.contains("id=\"graph-svg\"")
+    assert page.contains("id=\"graph-node-list\"")
+    assert page.contains("id=\"graph-edge-list\"")
+    assert page.contains("id=\"graph-truncated\"")
+    assert page.contains("id=\"tab-review\"")
+    assert page.contains("id=\"branches-list\"")
+    assert page.contains("id=\"proposals-list\"")
+    assert page.contains("entry.proposal_type")
+    assert page.contains("entry.from_title")
+    assert page.contains("entry.to_title")
+    assert page.contains("entry.label")
+    assert page.contains("Relation: ")
+    assert page.contains("Preview diff")
+    assert page.contains("ArrowRight")
+    assert page.contains("ArrowLeft")
+    assert page.contains("id=\"view-tabs\"")
+    assert page.contains("Loading memories...")
+    assert page.contains("Could not load memories.")
+    assert page.contains("Retry")
+    assert page.contains("Select a memory")
+    assert page.contains("textContent")
+    assert page.contains("aria-live")
+    assert page.contains("focus-visible")
+    assert page.contains("prefers-reduced-motion")
+    assert !page.contains("innerHTML")
+    assert !page.contains("outerHTML")
+    assert !page.contains("insertAdjacentHTML")
+    assert !page.contains("document.write")
+    assert !page.contains("eval(")
+}
+
+test "query parsing decodes percent escapes and plus signs" {
+    let params: Vec<(str, str)> = blood_agent_memory.web.parse_query("scope=repo%3Athebloods&q=SQLite+WAL&kind=fact&agent=codex&limit=25")
+    assert blood_agent_memory.web.query_str(params, "scope") == "repo:thebloods"
+    assert blood_agent_memory.web.query_str(params, "q") == "SQLite WAL"
+    assert blood_agent_memory.web.query_str(params, "kind") == "fact"
+    assert blood_agent_memory.web.query_str(params, "agent") == "codex"
+    assert blood_agent_memory.web.query_str(params, "limit") == "25"
+    assert blood_agent_memory.web.query_str(params, "missing") == ""
+    match blood_agent_memory.web.query_get(params, "scope") {
+        .Some(value) => assert value == "repo:thebloods",
+        .None => assert false,
+    }
+    assert blood_agent_memory.web.query_get(params, "missing") is .None
+    assert blood_agent_memory.web.query_str(params, "scope") == "repo:thebloods"
+}
+
+test "query parsing handles empty and malformed input" {
+    let empty: Vec<(str, str)> = blood_agent_memory.web.parse_query("")
+    assert empty.len() == 0
+
+    let skipped: Vec<(str, str)> = blood_agent_memory.web.parse_query("&&a=1&&b=two+words&")
+    assert skipped.len() == 2
+    assert blood_agent_memory.web.query_str(skipped, "a") == "1"
+    assert blood_agent_memory.web.query_str(skipped, "b") == "two words"
+
+    let malformed: Vec<(str, str)> = blood_agent_memory.web.parse_query("a=1&b=%ZZ&c=3")
+    assert malformed.len() == 1
+    assert blood_agent_memory.web.query_str(malformed, "a") == "1"
+
+    let no_value: Vec<(str, str)> = blood_agent_memory.web.parse_query("flag&x=1")
+    assert no_value.len() == 2
+    assert blood_agent_memory.web.query_str(no_value, "flag") == ""
+    assert blood_agent_memory.web.query_str(no_value, "x") == "1"
+}
+
+test "parse_limit defaults and clamps" {
+    assert blood_agent_memory.web.parse_limit(.None, 100, 500) == 100
+    assert blood_agent_memory.web.parse_limit(.Some(""), 100, 500) == 100
+    assert blood_agent_memory.web.parse_limit(.Some("0"), 100, 500) == 100
+    assert blood_agent_memory.web.parse_limit(.Some("abc"), 100, 500) == 100
+    assert blood_agent_memory.web.parse_limit(.Some("25"), 100, 500) == 25
+    assert blood_agent_memory.web.parse_limit(.Some("999"), 100, 500) == 500
+}
+
+test "json views encode and round-trip memory fields" {
+    let view: blood_agent_memory.web.MemoryView = blood_agent_memory.web.MemoryView {
+        id: 7,
+        scope: "repo:a",
+        kind: "fact",
+        title: "Title <tag>",
+        body: "Body \"quoted\"\nline",
+        tags: "a,b",
+        agent: "codex",
+        source: "session:1",
+        revision: 3,
+        created_at: 100,
+        updated_at: 200,
+        deleted: false,
+    }
+    let encoded: str = std.json.encode(view)
+    assert encoded.contains("\"id\":7")
+    assert encoded.contains("\"scope\":\"repo:a\"")
+    assert encoded.contains("\"revision\":3")
+    assert encoded.contains("\"deleted\":false")
+    let decoded: blood_agent_memory.web.MemoryView = std.json.decode<blood_agent_memory.web.MemoryView>(encoded)?
+    assert decoded.id == 7
+    assert decoded.scope == "repo:a"
+    assert decoded.title == "Title <tag>"
+    assert decoded.body == "Body \"quoted\"\nline"
+    assert decoded.agent == "codex"
+    assert decoded.deleted == false
+
+    let list: Vec<blood_agent_memory.web.MemoryView> = []
+    list.push(view)
+    let list_json: str = std.json.encode(list)
+    assert list_json.starts_with("[")
+    assert list_json.contains("\"title\":\"Title <tag>\"")
+
+    let nodes: Vec<blood_agent_memory.web.GraphNode> = []
+    nodes.push(blood_agent_memory.web.GraphNode { id: 1, title: "Alpha", scope: "repo:a", kind: "fact" })
+    let edges: Vec<blood_agent_memory.web.GraphEdge> = []
+    edges.push(blood_agent_memory.web.GraphEdge { id: 2, from: 1, to: 3, label: "depends_on", scope: "repo:a" })
+    let graph: blood_agent_memory.web.GraphView = blood_agent_memory.web.GraphView { nodes, edges, truncated: false }
+    let graph_json: str = std.json.encode(graph)
+    assert graph_json.contains("\"nodes\":[")
+    assert graph_json.contains("\"edges\":[")
+    assert graph_json.contains("\"truncated\":false")
+    assert graph_json.contains("\"from\":1")
+    assert graph_json.contains("\"to\":3")
+}
+
+test "loopback api health and request guards" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, blood_agent_memory.web.WebApp, http.Call.Loopback } {
+        blood_agent_memory.init_schema()?
+
+        let health: http.ClientResponse = loopback_get("/api/health")?
+        assert health.status == 200
+        assert std.text.from_utf8_lossy(health.body) == "{\"ok\":true}"
+
+        let ok: http.Response = http.call(.Get, "/api/health")
+        assert ok.status == 200
+        assert ok.content_type == "application/json"
+        assert ok.header("Cache-Control") is .Some("no-store")
+        assert ok.header("X-Content-Type-Options") is .Some("nosniff")
+        assert response_text(ok) == "{\"ok\":true}"
+
+        let foreign: http.Response = http.call(.Get, "/api/health", "Origin: http://evil.example")
+        assert foreign.status == 403
+        assert response_text(foreign).contains("forbidden_origin")
+
+        let cross_site: http.Response = http.call(.Get, "/api/health", "Sec-Fetch-Site: cross-site")
+        assert cross_site.status == 403
+
+        let same_site: http.Response = http.call(.Get, "/api/health", "Sec-Fetch-Site: same-site")
+        assert same_site.status == 403
+
+        let other_port: http.Response = http.call(.Get, "/api/health", "Origin: http://localhost:9999")
+        assert other_port.status == 403
+
+        let spoofed_host: http.Response = http.call(.Get, "/api/health", "Host: evil.example\r\nOrigin: http://evil.example")
+        assert spoofed_host.status == 403
+
+        let allowed: http.Response = http.call(
+            .Get,
+            "/api/health",
+            "Origin: http://localhost\r\nSec-Fetch-Site: same-origin",
+        )
+        assert allowed.status == 200
+
+        let post_health: http.Response = http.call(.Post, "/api/health")
+        assert post_health.status == 405
+        assert post_health.header("Allow") is .Some("GET")
+        assert response_text(post_health).contains("method_not_allowed")
+
+        let post_unknown: http.Response = http.call(.Post, "/api/not-a-route")
+        assert post_unknown.status == 405
+
+        let get_unknown: http.Response = http.call(.Get, "/api/not-a-route")
+        assert get_unknown.status == 404
+    }
+}
+
+test "loopback api stats memories detail and history" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, blood_agent_memory.web.WebApp, http.Call.Loopback } {
+        blood_agent_memory.init_schema()?
+        let first: blood_agent_memory.Memory = blood_agent_memory.remember(
+            "repo:thebloods",
+            "fact",
+            "DB engine",
+            "SQLite WAL mode",
+            "db,storage",
+            "codex",
+            "session:1",
+            1_000,
+        )?
+        let second: blood_agent_memory.Memory = blood_agent_memory.remember(
+            "repo:thebloods",
+            "decision",
+            "Use loopback",
+            "Bind 127.0.0.1 only",
+            "web,security",
+            "claude",
+            "session:2",
+            2_000,
+        )?
+        let foreign: blood_agent_memory.Memory = blood_agent_memory.remember(
+            "repo:other",
+            "fact",
+            "Other scope",
+            "hidden from repo:thebloods",
+            "",
+            "opencode",
+            "session:3",
+            3_000,
+        )?
+        let _updated: blood_agent_memory.Memory = blood_agent_memory.update_memory(
+            first.id,
+            "repo:thebloods",
+            1,
+            "DB engine",
+            "SQLite WAL + busy timeout",
+            "db",
+            "codex",
+            "session:4",
+            4_000,
+        )?
+        let _relation: blood_agent_memory.Relation = blood_agent_memory.relate(first.id, second.id, "depends_on", "repo:thebloods", "codex", 5_000)?
+
+        let stats: http.ClientResponse = loopback_get("/api/stats?scope=repo%3Athebloods")?
+        assert stats.status == 200
+        let stats_json: str = std.text.from_utf8_lossy(stats.body)
+        assert stats_json.contains("\"count\":2")
+        assert stats_json.contains("\"scope\":\"repo:thebloods\"")
+
+        let all_stats: http.ClientResponse = loopback_get("/api/stats")?
+        assert all_stats.status == 200
+        assert std.text.from_utf8_lossy(all_stats.body).contains("\"count\":3")
+
+        let list: http.ClientResponse = loopback_get("/api/memories?scope=repo%3Athebloods&limit=10")?
+        assert list.status == 200
+        let list_json: str = std.text.from_utf8_lossy(list.body)
+        assert list_json.contains("\"title\":\"DB engine\"")
+        assert list_json.contains("\"title\":\"Use loopback\"")
+        assert list_json.contains("\"deleted\":false")
+        assert !list_json.contains("Other scope")
+
+        let filtered: http.ClientResponse = loopback_get("/api/memories?scope=repo%3Athebloods&kind=decision&q=loopback")?
+        assert filtered.status == 200
+        let filtered_json: str = std.text.from_utf8_lossy(filtered.body)
+        assert filtered_json.contains("Use loopback")
+        assert !filtered_json.contains("DB engine")
+
+        let by_agent: http.ClientResponse = loopback_get("/api/memories?scope=repo%3Athebloods&agent=claude")?
+        assert by_agent.status == 200
+        let by_agent_json: str = std.text.from_utf8_lossy(by_agent.body)
+        assert by_agent_json.contains("Use loopback")
+        assert !by_agent_json.contains("DB engine")
+
+        let detail: http.ClientResponse = loopback_get("/api/memories/${first.id}?scope=repo%3Athebloods")?
+        assert detail.status == 200
+        let detail_json: str = std.text.from_utf8_lossy(detail.body)
+        assert detail_json.contains("\"id\":${first.id}")
+        assert detail_json.contains("SQLite WAL + busy timeout")
+        assert detail_json.contains("\"revision\":2")
+        assert detail_json.contains("\"source\":\"session:4\"")
+        assert detail_json.contains("\"deleted\":false")
+
+        let wrong_scope: http.ClientResponse = loopback_get("/api/memories/${first.id}?scope=repo%3Aother")?
+        assert wrong_scope.status == 404
+
+        let no_scope: http.ClientResponse = loopback_get("/api/memories/${first.id}")?
+        assert no_scope.status == 400
+
+        let missing: http.ClientResponse = loopback_get("/api/memories/999999?scope=repo%3Athebloods")?
+        assert missing.status == 404
+
+        let bad_id: http.ClientResponse = loopback_get("/api/memories/not-a-number?scope=repo%3Athebloods")?
+        assert bad_id.status == 400
+
+        let history_resp: http.ClientResponse = loopback_get("/api/memories/${first.id}/history?scope=repo%3Athebloods")?
+        assert history_resp.status == 200
+        let history_json: str = std.text.from_utf8_lossy(history_resp.body)
+        assert history_json.contains("\"action\":\"create\"")
+        assert history_json.contains("\"action\":\"update\"")
+        assert history_json.contains("\"revision\":2")
+        assert history_json.contains("SQLite WAL + busy timeout")
+
+        let history_wrong_scope: http.ClientResponse = loopback_get("/api/memories/${first.id}/history?scope=repo%3Aother")?
+        assert history_wrong_scope.status == 404
+
+        let history_no_scope: http.ClientResponse = loopback_get("/api/memories/${first.id}/history")?
+        assert history_no_scope.status == 400
+
+        let _forgot = blood_agent_memory.forget_memory(first.id, "repo:thebloods", 2, 6_000)?
+        let after_forget: http.ClientResponse = loopback_get("/api/memories/${first.id}?scope=repo%3Athebloods")?
+        assert after_forget.status == 404
+        let history_after_forget: http.ClientResponse = loopback_get("/api/memories/${first.id}/history?scope=repo%3Athebloods")?
+        assert history_after_forget.status == 200
+        assert std.text.from_utf8_lossy(history_after_forget.body).contains("\"action\":\"forget\"")
+
+        let _ = foreign
+    }
+}
+
+test "loopback api graph nodes edges scope isolation and truncation" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, blood_agent_memory.web.WebApp, http.Call.Loopback } {
+        blood_agent_memory.init_schema()?
+        let alpha: blood_agent_memory.Memory = blood_agent_memory.remember("repo:graph", "fact", "Alpha", "first", "", "codex", "s:1", 1)?
+        let beta: blood_agent_memory.Memory = blood_agent_memory.remember("repo:graph", "fact", "Beta", "second", "", "codex", "s:2", 2)?
+        let gamma: blood_agent_memory.Memory = blood_agent_memory.remember("repo:graph", "fact", "Gamma", "third", "", "codex", "s:3", 3)?
+        let foreign_a: blood_agent_memory.Memory = blood_agent_memory.remember("repo:other", "fact", "Foreign A", "other", "", "claude", "s:4", 4)?
+        let foreign_b: blood_agent_memory.Memory = blood_agent_memory.remember("repo:other", "fact", "Foreign B", "other", "", "claude", "s:5", 5)?
+        let _r1: blood_agent_memory.Relation = blood_agent_memory.relate(alpha.id, beta.id, "depends_on", "repo:graph", "codex", 10)?
+        let _r2: blood_agent_memory.Relation = blood_agent_memory.relate(beta.id, gamma.id, "supports", "repo:graph", "codex", 11)?
+        let _r3: blood_agent_memory.Relation = blood_agent_memory.relate(foreign_a.id, foreign_b.id, "foreign_edge", "repo:other", "claude", 12)?
+
+        let graph: http.ClientResponse = loopback_get("/api/graph?scope=repo%3Agraph&limit=50")?
+        assert graph.status == 200
+        let graph_json: str = std.text.from_utf8_lossy(graph.body)
+        assert graph_json.contains("\"title\":\"Alpha\"")
+        assert graph_json.contains("\"title\":\"Beta\"")
+        assert graph_json.contains("\"title\":\"Gamma\"")
+        assert graph_json.contains("\"from\":${alpha.id}")
+        assert graph_json.contains("\"to\":${beta.id}")
+        assert graph_json.contains("\"label\":\"depends_on\"")
+        assert graph_json.contains("\"label\":\"supports\"")
+        assert graph_json.contains("\"truncated\":false")
+        assert !graph_json.contains("Foreign A")
+        assert !graph_json.contains("foreign_edge")
+
+        let capped: http.ClientResponse = loopback_get("/api/graph?scope=repo%3Agraph&limit=2")?
+        assert capped.status == 200
+        let capped_json: str = std.text.from_utf8_lossy(capped.body)
+        assert capped_json.contains("\"truncated\":true")
+        assert capped_json.contains("\"title\":\"Gamma\"")
+        assert capped_json.contains("\"title\":\"Beta\"")
+        assert !capped_json.contains("\"title\":\"Alpha\"")
+
+        let empty: http.ClientResponse = loopback_get("/api/graph?scope=repo%3Anone&limit=10")?
+        assert empty.status == 200
+        let empty_json: str = std.text.from_utf8_lossy(empty.body)
+        assert empty_json.contains("\"nodes\":[]")
+        assert empty_json.contains("\"edges\":[]")
+        assert empty_json.contains("\"truncated\":false")
+
+        let bad_scope: http.ClientResponse = loopback_get("/api/graph?scope=bad%20scope")?
+        assert bad_scope.status == 400
+
+        let bad_memories_scope: http.ClientResponse = loopback_get("/api/memories?scope=bad%20scope")?
+        assert bad_memories_scope.status == 400
+    }
+}
+
+test "loopback api branch review exposes preview and closed state" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, blood_agent_memory.web.WebApp, http.Call.Loopback } {
+        blood_agent_memory.init_schema()?
+        let branch = blood_agent_memory.create_branch("repo:branch", "review", "claude", 10)?
+        let _ = blood_agent_memory.branch_remember(
+            branch.id, "repo:branch", "fact", "Draft", "staged", "", "claude", "s:2", 11,
+        )?
+        let list: http.ClientResponse = loopback_get("/api/branches?scope=repo%3Abranch")?
+        assert list.status == 200
+        let list_json: str = std.text.from_utf8_lossy(list.body)
+        assert list_json.contains("\"name\":\"review\"")
+        assert list_json.contains("\"head\":1")
+        let review: http.ClientResponse = loopback_get("/api/branches/1/preview?scope=repo%3Abranch")?
+        assert review.status == 200
+        let review_json: str = std.text.from_utf8_lossy(review.body)
+        assert review_json.contains("\"ready\":true")
+        assert review_json.contains("\"after_title\":\"Draft\"")
+        let merged = blood_agent_memory.merge_branch(1, "repo:branch", 1, 0, 12)?
+        assert merged.created == 1
+        let closed: http.ClientResponse = loopback_get("/api/branches/1/preview?scope=repo%3Abranch")?
+        assert closed.status == 409
+        let detail: http.ClientResponse = loopback_get("/api/memories/${merged.mappings[0].memory_id}?scope=repo%3Abranch")?
+        assert detail.status == 200
+        assert std.text.from_utf8_lossy(detail.body).contains("\"title\":\"Draft\"")
+    }
+}
+
+test "loopback api proposals only returns reviewable pending items" {
+    provide { std.sys.Clock.Live, sql.sqlite.Memory, blood_agent_memory.web.WebApp, http.Call.Loopback } {
+        blood_agent_memory.init_schema()?
+        let _ = sql.exec(
+            "INSERT INTO proposals(episode_id, scope, proposal_type, title, body, from_title, to_title, label, status, agent, source, created_at) VALUES(0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                sql.text("repo:proposals"),
+                sql.text("relation"),
+                sql.text(""),
+                sql.text("Suggested relation"),
+                sql.text("<script>source</script>"),
+                sql.text("Target & destination"),
+                sql.text("supports <b>"),
+                sql.text("pending"),
+                sql.text("codex"),
+                sql.text("import:test"),
+                sql.int(10_000),
+            ],
+        )?
+        let episode = blood_agent_memory.store_episode(
+            "repo:proposals", "import:test", "codex", "deterministic",
+            "api_key=ignored\nImported fact about SQLite", 7, 10_000,
+        )?
+        let pending = blood_agent_memory.distill_episode(episode.id, "repo:proposals", "codex", 10_001)?
+        assert pending.len() == 1
+        let listed: http.ClientResponse = loopback_get("/api/proposals?scope=repo%3Aproposals")?
+        assert listed.status == 200
+        let body: str = std.text.from_utf8_lossy(listed.body)
+        assert body.contains("\"status\":\"pending\"")
+        assert body.contains("\"title\":\"Imported fact about SQLite\"")
+        assert body.contains("\"proposal_type\":\"relation\"")
+        assert body.contains("\"from_title\":\"<script>source</script>\"")
+        assert body.contains("\"to_title\":\"Target & destination\"")
+        assert body.contains("\"label\":\"supports <b>\"")
+        assert body.contains("\"promoted_relation_id\":0")
+        assert !body.contains("api_key=ignored")
+        let invalid_status: http.ClientResponse = loopback_get("/api/proposals?scope=repo%3Aproposals&status=bogus")?
+        assert invalid_status.status == 400
+        let _ = blood_agent_memory.review_proposal(pending[0].id, "repo:proposals", "promote", 10_002)?
+        let after: http.ClientResponse = loopback_get("/api/proposals?scope=repo%3Aproposals")?
+        let after_body: str = std.text.from_utf8_lossy(after.body)
+        assert after_body.contains("\"proposal_type\":\"relation\"")
+        assert !after_body.contains("\"title\":\"Imported fact about SQLite\"")
+    }
+}

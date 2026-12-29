@@ -1,0 +1,312 @@
+namespace blood_agent_memory
+
+fn has_tool(tools: [mcp.Tool], name: str) -> bool {
+    for i in 0..tools.len() {
+        if tools[i].name == name {
+            return true
+        }
+    }
+    false
+}
+
+fn tool_schema(tools: [mcp.Tool], name: str) -> str {
+    for i in 0..tools.len() {
+        if tools[i].name == name {
+            return tools[i].input_schema.as_str().to_owned()
+        }
+    }
+    ""
+}
+
+fn make_ready(mut session: mcp.Session) {
+    let init_req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"clientInfo\":{\"name\":\"test\",\"version\":\"1.0\"}}}"
+    assert session.feed(init_req) is .None
+    let init_out = session.take_outbound()
+    assert init_out.len() == 1
+    match session.feed("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}") {
+        .Some(.Initialized { .. }) => (),
+        _ => assert false,
+    }
+}
+
+fn call_tool(
+    mut session: mcp.Session,
+    id: u64,
+    name: str,
+    arguments: str,
+) -> std.json.Value needs { sql.Db, std.sys.Clock } fails { std.json.Bad } {
+    let req = "{\"jsonrpc\":\"2.0\",\"id\":$id,\"method\":\"tools/call\",\"params\":{\"name\":\"$name\",\"arguments\":$arguments}}"
+    let call = match session.feed(req) {
+        .Some(.CallTool(found)) => found,
+        _ => {
+            assert false
+            return std.json.Value.Null
+        }
+    }
+    let result = mcp_server.dispatch_tool(call.name, call.arguments_raw)
+    assert session.reply_tool(call.id, move result) == .Queued
+    let out = session.take_outbound()
+    assert out.len() == 1
+    std.json.Value.parse_bytes(out[0].bytes.view_of())?
+}
+
+test "mcp catalog exposes all tools and valid object schemas" {
+    let catalog = mcp_server.build_catalog()?
+    let tools = catalog.tools()
+    assert tools.len() == 17
+    for name in [
+        "remember",
+        "recall",
+        "get_memory",
+        "update_memory",
+        "forget_memory",
+        "relate",
+        "list_relations",
+        "history",
+        "count",
+        "create_branch",
+        "preview_branch",
+        "branch_remember",
+        "branch_update",
+        "branch_forget",
+        "merge_branch",
+        "rebase_branch",
+        "abort_branch",
+    ] {
+        assert has_tool(tools, name)
+    }
+    for i in 0..tools.len() {
+        let raw = tools[i].input_schema.as_str().clone()
+        assert raw.starts_with("{\"type\":\"object\"")
+        let parsed = mcp.Schema.parse(raw)?
+        assert parsed.as_str() == tools[i].input_schema.as_str()
+    }
+    let remember = tool_schema(tools, "remember")
+    assert remember.contains("\"required\":[\"scope\",\"kind\",\"title\",\"body\",\"agent\",\"source\"]")
+    assert remember.contains("\"additionalProperties\":false")
+    let recall = tool_schema(tools, "recall")
+    assert recall.contains("\"default\":20")
+    assert recall.contains("\"maximum\":200")
+    assert recall.contains("\"include_global\"")
+    assert recall.contains("\"default\":false")
+    let get = tool_schema(tools, "get_memory")
+    assert get.contains("\"required\":[\"id\",\"scope\"]")
+    let update = tool_schema(tools, "update_memory")
+    assert update.contains("\"expected_revision\"")
+    let history = tool_schema(tools, "history")
+    assert history.contains("\"memory_id\"")
+}
+
+test "mcp session dispatches remember, recall, conflict, and count" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        init_schema()?
+        let catalog = mcp_server.build_catalog()?
+        let session = mcp.Session.new(
+            mcp.Session.Config.new("hamer", "0.1.0"),
+            move catalog,
+        )?
+        make_ready(mut session)
+        let remembered = call_tool(
+            mut session,
+            2,
+            "remember",
+            r#"{"scope":"repo:test","kind":"fact","title":"SQLite","body":"WAL mode","tags":"db","agent":"codex","source":"test:1"}"#,
+        )?
+        let remembered_struct = remembered.get("result")?.get("structuredContent")?
+        assert (remembered_struct.get("id")?.as_i64() ?? 0) == 1
+        assert (remembered_struct.get("scope")?.as_str() ?? "") == "repo:test"
+        assert (remembered_struct.get("created_at")?.as_i64() ?? -1) == 0
+        let recalled = call_tool(
+            mut session,
+            3,
+            "recall",
+            r#"{"scope":"repo:test","query":"SQLite"}"#,
+        )?
+        let recalled_items = recalled.get("result")?.get("structuredContent")?.get("memories")?
+        assert recalled_items.len() == 1
+        let conflict = call_tool(
+            mut session,
+            4,
+            "update_memory",
+            r#"{"id":1,"scope":"repo:test","expected_revision":99,"title":"SQLite","body":"new","agent":"claude","source":"test:2"}"#,
+        )?
+        let conflict_result = conflict.get("result")?
+        assert conflict_result.get("isError")?.as_bool() ?? false
+        let conflict_text = conflict_result.get("content")?.at(0)?.get("text")?.as_str() ?? ""
+        assert conflict_text.contains("revision conflict")
+        let bad = call_tool(
+            mut session,
+            5,
+            "remember",
+            r#"{"scope":"repo:test","kind":"fact","title":"X","body":"Y","agent":"codex","source":"s","bogus":1}"#,
+        )?
+        let bad_result = bad.get("result")?
+        assert bad_result.get("isError")?.as_bool() ?? false
+        let counted = call_tool(mut session, 6, "count", r#"{"scope":"repo:test"}"#)?
+        let count = counted.get("result")?.get("structuredContent")?.get("count")?.as_i64() ?? -1
+        assert count == 1
+    }
+}
+
+test "mcp recall include_global unions active scope with global" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        init_schema()?
+        let catalog = mcp_server.build_catalog()?
+        let session = mcp.Session.new(
+            mcp.Session.Config.new("hamer", "0.1.0"),
+            move catalog,
+        )?
+        make_ready(mut session)
+        let global_saved = call_tool(
+            mut session,
+            2,
+            "remember",
+            r#"{"scope":"global","kind":"fact","title":"Shared WAL","body":"WAL global","agent":"codex","source":"test:g"}"#,
+        )?
+        let repo_saved = call_tool(
+            mut session,
+            3,
+            "remember",
+            r#"{"scope":"repo:test","kind":"fact","title":"Project WAL","body":"WAL project","agent":"claude","source":"test:r"}"#,
+        )?
+        let foreign_saved = call_tool(
+            mut session,
+            4,
+            "remember",
+            r#"{"scope":"repo:other","kind":"fact","title":"Other WAL","body":"WAL other","agent":"codex","source":"test:o"}"#,
+        )?
+        let global_id = global_saved.get("result")?.get("structuredContent")?.get("id")?.as_i64() ?? -1
+        let repo_id = repo_saved.get("result")?.get("structuredContent")?.get("id")?.as_i64() ?? -1
+        let foreign_id = foreign_saved.get("result")?.get("structuredContent")?.get("id")?.as_i64() ?? -1
+
+        let strict = call_tool(
+            mut session,
+            5,
+            "recall",
+            r#"{"scope":"repo:test","query":"WAL"}"#,
+        )?
+        assert strict.get("result")?.get("structuredContent")?.get("memories")?.len() == 1
+
+        let combined = call_tool(
+            mut session,
+            6,
+            "recall",
+            r#"{"scope":"repo:test","query":"WAL","include_global":true}"#,
+        )?
+        let combined_items = combined.get("result")?.get("structuredContent")?.get("memories")?
+        assert combined_items.len() == 2
+        let saw_global = false
+        let saw_repo = false
+        for i in 0..combined_items.len() {
+            let id = combined_items.at(i)?.get("id")?.as_i64() ?? -1
+            assert id != foreign_id
+            if id == global_id {
+                saw_global = true
+            } else if id == repo_id {
+                saw_repo = true
+            }
+        }
+        assert saw_global && saw_repo
+
+        let global_only = call_tool(
+            mut session,
+            7,
+            "recall",
+            r#"{"scope":"global","query":"WAL","include_global":true}"#,
+        )?
+        assert global_only.get("result")?.get("structuredContent")?.get("memories")?.len() == 1
+
+        let all = call_tool(
+            mut session,
+            8,
+            "recall",
+            r#"{"query":"WAL","include_global":true}"#,
+        )?
+        assert all.get("result")?.get("structuredContent")?.get("memories")?.len() == 3
+
+        let invalid = call_tool(
+            mut session,
+            9,
+            "recall",
+            r#"{"scope":"repo:test","include_global":"true"}"#,
+        )?
+        assert invalid.get("result")?.get("isError")?.as_bool() ?? false
+    }
+}
+
+test "mcp branch workflow previews conflicts and merges" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        init_schema()?
+        let catalog = mcp_server.build_catalog()?
+        let session = mcp.Session.new(
+            mcp.Session.Config.new("hamer", "0.1.0"),
+            move catalog,
+        )?
+        make_ready(mut session)
+        let base = call_tool(
+            mut session,
+            2,
+            "remember",
+            r#"{"scope":"repo:test","kind":"fact","title":"Base","body":"v1","agent":"codex","source":"s:1"}"#,
+        )?
+        assert (try base.get("result")?.get("isError")) is .Err(std.NotFound { .. })
+        let branch = call_tool(
+            mut session,
+            3,
+            "create_branch",
+            r#"{"scope":"repo:test","name":"writer-b","agent":"claude"}"#,
+        )?
+        let branch_struct = branch.get("result")?.get("structuredContent")?
+        assert (branch_struct.get("id")?.as_i64() ?? 0) == 1
+        let staged = call_tool(
+            mut session,
+            4,
+            "branch_update",
+            r#"{"branch_id":1,"scope":"repo:test","memory_id":1,"expected_revision":1,"kind":"fact","title":"Base","body":"writer-b","agent":"claude","source":"s:2"}"#,
+        )?
+        assert (try staged.get("result")?.get("isError")) is .Err(std.NotFound { .. })
+        let preview = call_tool(
+            mut session,
+            5,
+            "preview_branch",
+            r#"{"branch_id":1,"scope":"repo:test"}"#,
+        )?
+        let preview_struct = preview.get("result")?.get("structuredContent")?
+        assert preview_struct.get("ready")?.as_bool() ?? false
+        assert (preview_struct.get("branch_head")?.as_i64() ?? 0) == 1
+        assert (preview_struct.get("target_head")?.as_i64() ?? -1) == 1
+        let updated = call_tool(
+            mut session,
+            6,
+            "update_memory",
+            r#"{"id":1,"scope":"repo:test","expected_revision":1,"title":"Base","body":"writer-a","agent":"codex","source":"s:3"}"#,
+        )?
+        assert (try updated.get("result")?.get("isError")) is .Err(std.NotFound { .. })
+        let rejected = call_tool(
+            mut session,
+            7,
+            "merge_branch",
+            r#"{"branch_id":1,"scope":"repo:test","branch_head":1,"target_head":1}"#,
+        )?
+        assert rejected.get("result")?.get("isError")?.as_bool() ?? false
+        let rebased = call_tool(
+            mut session,
+            8,
+            "rebase_branch",
+            r#"{"branch_id":1,"scope":"repo:test"}"#,
+        )?
+        assert rebased.get("result")?.get("structuredContent")?.get("ready")?.as_bool() ?? false
+        let head = rebased.get("result")?.get("structuredContent")?.get("branch_head")?.as_i64() ?? -1
+        let target = rebased.get("result")?.get("structuredContent")?.get("target_head")?.as_i64() ?? -1
+        let merged = call_tool(
+            mut session,
+            9,
+            "merge_branch",
+            "{\"branch_id\":1,\"scope\":\"repo:test\",\"branch_head\":$head,\"target_head\":$target}",
+        )?
+        assert (merged.get("result")?.get("structuredContent")?.get("applied")?.as_i64() ?? -1i64) == 1
+        let recalled = call_tool(mut session, 10, "recall", r#"{"scope":"repo:test"}"#)?
+        let body = recalled.get("result")?.get("structuredContent")?.get("memories")?.at(0)?.get("body")?.as_str() ?? ""
+        assert body == "writer-b"
+    }
+}

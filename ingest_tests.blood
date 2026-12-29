@@ -1,0 +1,216 @@
+namespace blood_agent_memory.ingest_tests
+
+test "redaction removes secrets and private spans before episode storage" {
+    let raw = "api_key=leak-value\nNormal note about SQLite\nAuthorization: Bearer abc\npassword=pass-value\nprivate key material\ntoken: abc123\ninline bearer xyz789\n<private>\nsecret span line\n</private>\npublic line after span"
+    let clean = blood_agent_memory.redact_episode(raw)
+    assert !clean.contains("api_key")
+    assert !clean.contains("Bearer")
+    assert !clean.contains("pass")
+    assert !clean.contains("private key")
+    assert !clean.contains("abc123")
+    assert !clean.contains("xyz789")
+    assert !clean.contains("secret span line")
+    assert clean.contains("Normal note about SQLite")
+    assert clean.contains("public line after span")
+    assert clean.contains("[REDACTED]")
+}
+
+test "default ingestion stays off main store and pending proposals require review" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let baseline = blood_agent_memory.eval.run_eval(10, false)?
+        let before = blood_agent_memory.count_memories("")?
+        let episode = blood_agent_memory.store_episode(
+            "repo:ingest", "import:notes", "codex", "deterministic",
+            "api_key=secret-value\nImported SQLite WAL note", 7, 100,
+        )?
+        assert !episode.content.contains("secret-value")
+        assert blood_agent_memory.count_memories("")? == before
+        let pending = blood_agent_memory.distill_episode(episode.id, "repo:ingest", "codex", 100)?
+        assert pending.len() == 1
+        assert blood_agent_memory.count_memories("")? == before
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 1
+        let promoted = blood_agent_memory.review_proposal(pending[0].id, "repo:ingest", "promote", 101)?
+        assert promoted.status == "promoted"
+        assert promoted.promoted_memory_id > 0
+        let after = blood_agent_memory.count_memories("")?
+        assert after == before + 1
+        let latest = blood_agent_memory.eval.run_eval(10, false)?
+        assert latest.mean_precision_at_k == baseline.mean_precision_at_k
+        assert latest.mean_recall_at_k == baseline.mean_recall_at_k
+        assert latest.mean_mrr == baseline.mean_mrr
+        for i in 0..latest.per_query.len() {
+            assert latest.per_query[i].returned == baseline.per_query[i].returned
+        }
+        let reviewed_again: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(pending[0].id, "repo:ingest", "reject", 102)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.ProposalReviewed { .. } => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert reviewed_again.is_err()
+    }
+}
+
+test "distillation stages relation proposals and promotion checks scoped endpoints" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let from = blood_agent_memory.remember(
+            "repo:ingest", "entity", "Agent memory", "Shared facts", "", "codex", "source:1", 10,
+        )?
+        let to = blood_agent_memory.remember(
+            "repo:ingest", "entity", "SQLite store", "Persistent storage", "", "codex", "source:2", 11,
+        )?
+        let episode = blood_agent_memory.store_episode(
+            "repo:ingest",
+            "import:notes",
+            "codex",
+            "deterministic",
+            "Stable note about persistence\n@relation | Agent memory | uses | SQLite store",
+            7,
+            100,
+        )?
+        let proposals = blood_agent_memory.distill_episode(episode.id, "repo:ingest", "codex", 101)?
+        assert proposals.len() == 2
+        assert proposals[0].proposal_type == "fact"
+        assert proposals[1].proposal_type == "relation"
+        assert proposals[1].from_title == "Agent memory"
+        assert proposals[1].to_title == "SQLite store"
+        assert proposals[1].label == "uses"
+        assert blood_agent_memory.count_memories("repo:ingest")? == 2
+
+        let promoted = blood_agent_memory.review_proposal(proposals[1].id, "repo:ingest", "promote", 102)?
+        assert promoted.status == "promoted"
+        assert promoted.promoted_memory_id == 0
+        assert promoted.promoted_relation_id > 0
+        let relations = blood_agent_memory.list_relations("repo:ingest", 10)?
+        assert relations.len() == 1
+        assert relations[0].from_id == from.id
+        assert relations[0].to_id == to.id
+        assert relations[0].label == "uses"
+        assert relations[0].agent == "codex"
+        assert blood_agent_memory.count_memories("repo:ingest")? == 2
+
+        let external = blood_agent_memory.remember(
+            "repo:other", "entity", "External endpoint", "Isolated", "", "claude", "source:3", 103,
+        )?
+        let isolated_episode = blood_agent_memory.store_episode(
+            "repo:ingest",
+            "import:notes",
+            "codex",
+            "deterministic",
+            "@relation | Agent memory | mentions | External endpoint",
+            7,
+            104,
+        )?
+        let isolated = blood_agent_memory.distill_episode(
+            isolated_episode.id, "repo:ingest", "codex", 105,
+        )?
+        let isolated_result: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(isolated[0].id, "repo:ingest", "promote", 106)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.InvalidInput { field } if field == "to_title" => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert isolated_result.is_err()
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 2
+        assert blood_agent_memory.get_memory(external.id, "repo:ingest")? is .None
+
+        let missing_episode = blood_agent_memory.store_episode(
+            "repo:ingest",
+            "import:notes",
+            "codex",
+            "deterministic",
+            "@relation | Agent memory | mentions | Missing endpoint",
+            7,
+            107,
+        )?
+        let missing = blood_agent_memory.distill_episode(
+            missing_episode.id, "repo:ingest", "codex", 108,
+        )?
+        let missing_result: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(missing[0].id, "repo:ingest", "promote", 109)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.InvalidInput { field } if field == "to_title" => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert missing_result.is_err()
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 3
+
+        let duplicate_a = blood_agent_memory.remember(
+            "repo:ingest", "entity", "Duplicate endpoint", "First", "", "codex", "source:4", 110,
+        )?
+        let duplicate_b = blood_agent_memory.remember(
+            "repo:ingest", "entity", "Duplicate endpoint", "Second", "", "claude", "source:5", 111,
+        )?
+        let ambiguous_episode = blood_agent_memory.store_episode(
+            "repo:ingest",
+            "import:notes",
+            "codex",
+            "deterministic",
+            "@relation | Duplicate endpoint | points_to | SQLite store",
+            7,
+            112,
+        )?
+        let ambiguous = blood_agent_memory.distill_episode(
+            ambiguous_episode.id, "repo:ingest", "codex", 113,
+        )?
+        let ambiguous_result: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(ambiguous[0].id, "repo:ingest", "promote", 114)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.InvalidInput { field } if field == "from_title" => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert ambiguous_result.is_err()
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 4
+        assert blood_agent_memory.get_memory(duplicate_a.id, "repo:ingest")? is .Some(_)
+        assert blood_agent_memory.get_memory(duplicate_b.id, "repo:ingest")? is .Some(_)
+    }
+}
+
+test "episode deletion and retention purge reject pending proposals" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let episode = blood_agent_memory.store_episode(
+            "repo:ingest", "import:chat", "claude", "deterministic",
+            "Retention check note with content", 1, 1_000,
+        )?
+        let pending = blood_agent_memory.distill_episode(episode.id, "repo:ingest", "claude", 1_001)?
+        assert pending.len() == 1
+        let purged = blood_agent_memory.purge_expired_episodes(1_000 + 86_400_000)?
+        assert purged == 1
+        assert (blood_agent_memory.get_episode(episode.id, "repo:ingest")?).is_none()
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 0
+        let second = blood_agent_memory.store_episode(
+            "repo:ingest", "import:chat", "claude", "deterministic",
+            "Delete check note with content", 7, 2_000,
+        )?
+        let rows = blood_agent_memory.distill_episode(second.id, "repo:ingest", "claude", 2_001)?
+        assert rows.len() == 1
+        blood_agent_memory.delete_episode(second.id, "repo:ingest")?
+        assert blood_agent_memory.list_proposals("repo:ingest", "pending", 50)?.len() == 0
+    }
+}
+
+test "provider text distillation redacts output and never auto-promotes" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let episode = blood_agent_memory.store_episode(
+            "repo:provider", "import:provider", "opencode", "command",
+            "Seed episode for provider distillation", 7, 500,
+        )?
+        let rows = blood_agent_memory.distill_episode_text(
+            episode.id, "repo:provider", "opencode",
+            "api_key=leak-value\nProvider distilled fact", 501,
+        )?
+        assert rows.len() == 1
+        assert rows[0].body == "Provider distilled fact"
+        assert !rows[0].body.contains("leak-value")
+        assert blood_agent_memory.count_memories("repo:provider")? == 0
+        assert blood_agent_memory.list_proposals("repo:provider", "pending", 50)?.len() == 1
+    }
+}

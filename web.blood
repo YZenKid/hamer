@@ -1,0 +1,622 @@
+namespace blood_agent_memory.web
+
+@derive(std.Json)
+pub struct MemoryView {
+    pub id: i64,
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub revision: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted: bool,
+}
+
+@derive(std.Json)
+pub struct HistoryView {
+    pub revision: i64,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub changed_at: i64,
+    pub action: str,
+}
+
+@derive(std.Json)
+pub struct GraphNode {
+    pub id: i64,
+    pub title: str,
+    pub scope: str,
+    pub kind: str,
+}
+
+@derive(std.Json)
+pub struct GraphEdge {
+    pub id: i64,
+    pub from: i64,
+    pub to: i64,
+    pub label: str,
+    pub scope: str,
+}
+
+@derive(std.Json)
+pub struct GraphView {
+    pub nodes: Vec<GraphNode>,
+    pub edges: Vec<GraphEdge>,
+    pub truncated: bool,
+}
+
+@derive(std.Json)
+pub struct StatsView {
+    pub count: i64,
+    pub scope: str,
+}
+
+@derive(std.Json)
+pub struct HealthView {
+    pub ok: bool,
+}
+
+@derive(std.Json)
+pub struct BranchView {
+    pub id: i64,
+    pub scope: str,
+    pub name: str,
+    pub head: i64,
+    pub agent: str,
+    pub created_at: i64,
+    pub merged_at: i64,
+}
+
+@derive(std.Json)
+pub struct DiffView {
+    pub memory_id: i64,
+    pub op: str,
+    pub status: str,
+    pub conflict: str,
+    pub before_title: str,
+    pub before_body: str,
+    pub before_tags: str,
+    pub before_revision: i64,
+    pub after_title: str,
+    pub after_body: str,
+    pub after_tags: str,
+}
+
+@derive(std.Json)
+pub struct BranchReviewView {
+    pub branch_id: i64,
+    pub scope: str,
+    pub name: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+    pub ready: bool,
+    pub conflicts: i64,
+    pub changes: Vec<DiffView>,
+}
+
+@derive(std.Json)
+pub struct ProposalView {
+    pub id: i64,
+    pub episode_id: i64,
+    pub scope: str,
+    pub proposal_type: str,
+    pub title: str,
+    pub body: str,
+    pub from_title: str,
+    pub to_title: str,
+    pub label: str,
+    pub status: str,
+    pub agent: str,
+    pub source: str,
+    pub created_at: i64,
+    pub reviewed_at: i64,
+    pub promoted_memory_id: i64,
+    pub promoted_relation_id: i64,
+}
+
+@derive(std.Json)
+pub struct ProposalsView {
+    pub proposals: Vec<ProposalView>,
+}
+
+@derive(std.Json)
+pub struct BranchesView {
+    pub branches: Vec<BranchView>,
+}
+
+pub fn to_memory_view(move m: blood_agent_memory.Memory) -> MemoryView {
+    MemoryView {
+        id: m.id,
+        scope: m.scope,
+        kind: m.kind,
+        title: m.title,
+        body: m.body,
+        tags: m.tags,
+        agent: m.agent,
+        source: m.source,
+        revision: m.revision,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+        deleted: false,
+    }
+}
+
+pub fn to_branch_view(move b: blood_agent_memory.Branch) -> BranchView {
+    BranchView {
+        id: b.id,
+        scope: b.scope,
+        name: b.name,
+        head: b.head,
+        agent: b.agent,
+        created_at: b.created_at,
+        merged_at: b.merged_at,
+    }
+}
+
+pub fn to_branch_review_view(move p: blood_agent_memory.MergePreview) -> BranchReviewView {
+    let changes: Vec<DiffView> = []
+    for entry in move p.changes {
+        changes.push(DiffView {
+            memory_id: entry.memory_id,
+            op: entry.op,
+            status: entry.status,
+            conflict: entry.conflict,
+            before_title: entry.before_title,
+            before_body: entry.before_body,
+            before_tags: entry.before_tags,
+            before_revision: entry.before_revision,
+            after_title: entry.after_title,
+            after_body: entry.after_body,
+            after_tags: entry.after_tags,
+        })
+    }
+    BranchReviewView {
+        branch_id: p.branch_id,
+        scope: p.scope,
+        name: p.name,
+        branch_head: p.branch_head,
+        target_head: p.target_head,
+        ready: p.ready,
+        conflicts: p.conflicts,
+        changes,
+    }
+}
+
+pub fn parse_query(raw: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let at: u64 = 0
+    loop {
+        let param: Option<std.url.Param> = try {
+            .Some(std.url.next_param(raw, mut at)?)
+        } catch {
+            std.NotFound { .. } => .None,
+            std.Malformed { .. } => .None,
+        }
+        match param {
+            .Some(found) => out.push((found.key, found.value)),
+            .None => break,
+        }
+    }
+    out
+}
+
+pub fn query_get(params: Vec<(str, str)>, name: str) -> Option<str> {
+    for pair in params {
+        if pair.0 == name {
+            return .Some(pair.1.clone())
+        }
+    }
+    .None
+}
+
+pub fn query_str(params: Vec<(str, str)>, name: str) -> str {
+    query_get(params, name) ?? ""
+}
+
+pub fn parse_limit(raw: Option<str>, fallback: u64, max: u64) -> u64 {
+    let value: str = raw ?? ""
+    let trimmed: str = value.trim()
+    if trimmed == "" {
+        return fallback
+    }
+    let parsed: u64 = try {
+        std.text.parse_u64(trimmed)?
+    } catch {
+        _ => return fallback,
+    }
+    if parsed == 0 {
+        return fallback
+    }
+    if parsed > max {
+        max
+    } else {
+        parsed
+    }
+}
+
+fn api_guard(move r: http.Response) -> http.Response {
+    r.with_header("Cache-Control", "no-store")
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "no-referrer")
+}
+
+fn bad_request(message: str) -> http.Response {
+    api_guard(http.Response.error_json(400, "bad_request", message))
+}
+
+fn internal_error() -> http.Response {
+    api_guard(http.Response.error_json(500, "internal_error", "memory store unavailable"))
+}
+
+fn parse_memory_id(req: http.Request) -> Option<i64> {
+    let raw: str = req.param(0) ?? ""
+    let parsed: i64 = try {
+        std.text.parse_i64(raw)?
+    } catch {
+        _ => return .None,
+    }
+    if parsed <= 0 {
+        return .None
+    }
+    .Some(parsed)
+}
+
+fn host_name(host: str) -> str {
+    if host.starts_with("[") {
+        let end: u64 = host.find("]") ?? host.len()
+        if end < host.len() {
+            return host[0..end + 1]
+        }
+        return host.clone()
+    }
+    let colon: u64 = host.find(":") ?? host.len()
+    host[0..colon]
+}
+
+fn is_loopback_hostname(host: str) -> bool {
+    let name: str = host_name(host)
+    std.text.eq_ignore_ascii_case(name, "localhost")
+        || std.text.eq_ignore_ascii_case(name, "127.0.0.1")
+        || std.text.eq_ignore_ascii_case(name, "[::1]")
+}
+
+fn origin_allowed(req: http.Request) -> bool {
+    if req.header("Sec-Fetch-Site") is .Some(site) {
+        let trimmed: str = site.trim()
+        if trimmed != "same-origin" && trimmed != "none" {
+            return false
+        }
+    }
+    if req.header("Origin") is .Some(origin) {
+        let value: str = origin.trim()
+        if value == "" || value == "null" || !value.starts_with("http://") {
+            return false
+        }
+        let rest: str = value[7..]
+        let slash: u64 = rest.find("/") ?? rest.len()
+        let question: u64 = rest.find("?") ?? rest.len()
+        let end: u64 = if slash < question { slash } else { question }
+        let authority: str = rest[0..end]
+        if authority == "" || !is_loopback_hostname(authority) {
+            return false
+        }
+        let host: str = (req.header("Host") ?? "").trim()
+        if host == "" {
+            return false
+        }
+        return std.text.eq_ignore_ascii_case(authority, host)
+    }
+    true
+}
+
+fn dashboard_response() -> http.Response {
+    let page: html.Html = html.Html.raw_trusted(blood_agent_memory.ui.dashboard_html())
+    http.Response.html(200, move page)
+        .with_header("Cache-Control", "no-store")
+        .with_header("X-Content-Type-Options", "nosniff")
+        .with_header("Referrer-Policy", "no-referrer")
+        .with_header("X-Frame-Options", "DENY")
+        .with_header(
+            "Content-Security-Policy",
+            "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        )
+}
+
+fn api_health() -> http.Response {
+    api_guard(http.Response.json(200, HealthView { ok: true }))
+}
+
+fn api_stats(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    let count: i64 = try {
+        blood_agent_memory.count_memories(scope)?
+    } catch {
+        _ => return internal_error(),
+    }
+    api_guard(http.Response.json(200, StatsView { count, scope }))
+}
+
+fn api_memories(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    let query: str = query_str(params, "q")
+    let kind: str = query_str(params, "kind")
+    let agent: str = query_str(params, "agent")
+    let limit: u64 = parse_limit(query_get(params, "limit"), 100, 200)
+    let items: Vec<blood_agent_memory.Memory> = try {
+        blood_agent_memory.recall(scope, query, kind, agent, limit)?
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => return bad_request("invalid query parameter: $field"),
+        _ => return internal_error(),
+    }
+    let views: Vec<MemoryView> = []
+    for item in move items {
+        views.push(to_memory_view(item))
+    }
+    api_guard(http.Response.json(200, views))
+}
+
+fn api_memory_detail(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    if scope == "" {
+        return bad_request("scope is required")
+    }
+    let id: i64 = match parse_memory_id(req) {
+        .Some(value) => value,
+        .None => return bad_request("invalid memory id"),
+    }
+    let found: Option<blood_agent_memory.Memory> = try {
+        blood_agent_memory.get_memory(id, scope)?
+    } catch {
+        _ => return internal_error(),
+    }
+    match found {
+        .Some(memory) => api_guard(http.Response.json(200, to_memory_view(memory))),
+        .None => api_guard(http.Response.error_json(404, "not_found", "memory not found")),
+    }
+}
+
+fn api_memory_history(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    if scope == "" {
+        return bad_request("scope is required")
+    }
+    let id: i64 = match parse_memory_id(req) {
+        .Some(value) => value,
+        .None => return bad_request("invalid memory id"),
+    }
+    let rows: Vec<blood_agent_memory.RevisionRow> = try {
+        blood_agent_memory.history(id, scope)?
+    } catch {
+        blood_agent_memory.StoreError.NotFound { .. } => return api_guard(http.Response.error_json(404, "not_found", "memory not found")),
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid scope"),
+        _ => return internal_error(),
+    }
+    let views: Vec<HistoryView> = []
+    for row in move rows {
+        views.push(HistoryView {
+            revision: row.revision,
+            title: row.title,
+            body: row.body,
+            tags: row.tags,
+            agent: row.agent,
+            source: row.source,
+            changed_at: row.changed_at,
+            action: row.action,
+        })
+    }
+    api_guard(http.Response.json(200, views))
+}
+
+fn api_graph(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    let limit: u64 = parse_limit(query_get(params, "limit"), 100, 500)
+    let node_limit: u64 = if limit > 200 { 200 } else { limit }
+    let memories: Vec<blood_agent_memory.Memory> = try {
+        blood_agent_memory.recall(scope, "", "", "", node_limit)?
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid scope"),
+        _ => return internal_error(),
+    }
+    let total: i64 = try {
+        blood_agent_memory.count_memories(scope)?
+    } catch {
+        _ => return internal_error(),
+    }
+    let node_ids: Set<i64> = Set.new<i64>()
+    let nodes: Vec<GraphNode> = []
+    for memory in move memories {
+        node_ids.insert(memory.id)
+        nodes.push(GraphNode {
+            id: memory.id,
+            title: memory.title,
+            scope: memory.scope,
+            kind: memory.kind,
+        })
+    }
+    let rel_fetch: u64 = if limit < 500 { limit + 1 } else { 500 }
+    let relations: Vec<blood_agent_memory.Relation> = try {
+        blood_agent_memory.list_relations(scope, rel_fetch)?
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid scope"),
+        _ => return internal_error(),
+    }
+    let rel_more: bool = relations.len() > limit || (limit == 500 && relations.len() == 500)
+    let edges: Vec<GraphEdge> = []
+    let skipped: bool = false
+    for relation in move relations {
+        if edges.len() < limit {
+            if node_ids.contains(relation.from_id) && node_ids.contains(relation.to_id) {
+                edges.push(GraphEdge {
+                    id: relation.id,
+                    from: relation.from_id,
+                    to: relation.to_id,
+                    label: relation.label,
+                    scope: relation.scope,
+                })
+            } else {
+                skipped = true
+            }
+        } else {
+            skipped = true
+        }
+    }
+    let truncated: bool = total > nodes.len().to_i64() || rel_more || skipped
+    api_guard(http.Response.json(200, GraphView { nodes, edges, truncated }))
+}
+
+fn api_branches(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    let items: Vec<blood_agent_memory.Branch> = try {
+        blood_agent_memory.list_branches(scope)?
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid scope"),
+        _ => return internal_error(),
+    }
+    let views: Vec<BranchView> = []
+    for item in move items {
+        views.push(to_branch_view(move item))
+    }
+    api_guard(http.Response.json(200, BranchesView { branches: views }))
+}
+
+fn api_branch_review(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    if scope == "" {
+        return bad_request("scope is required")
+    }
+    let id: i64 = match parse_memory_id(req) {
+        .Some(value) => value,
+        .None => return bad_request("invalid branch id"),
+    }
+    let preview: blood_agent_memory.MergePreview = try {
+        blood_agent_memory.preview_branch(id, scope)?
+    } catch {
+        blood_agent_memory.StoreError.BranchNotFound { .. }
+        | blood_agent_memory.StoreError.NotFound { .. } => return api_guard(http.Response.error_json(404, "not_found", "branch not found")),
+        blood_agent_memory.StoreError.BranchClosed { .. } => return api_guard(http.Response.error_json(409, "branch_closed", "branch already closed")),
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid scope"),
+        _ => return internal_error(),
+    }
+    api_guard(http.Response.json(200, to_branch_review_view(move preview)))
+}
+
+fn api_proposals(req: http.Request) -> http.Response needs { sql.Db } {
+    let params: Vec<(str, str)> = parse_query(std.text.from_utf8_lossy(req.query()))
+    let scope: str = query_str(params, "scope")
+    let raw_status: str = query_str(params, "status")
+    let status: str = if raw_status == "" { "pending" } else { raw_status }
+    let limit: u64 = parse_limit(query_get(params, "limit"), 50, 200)
+    let items: Vec<blood_agent_memory.Proposal> = try {
+        blood_agent_memory.list_proposals(scope, status, limit)?
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { .. } => return bad_request("invalid proposal filter"),
+        _ => return internal_error(),
+    }
+    let views: Vec<ProposalView> = []
+    for item in move items {
+        views.push(ProposalView {
+            id: item.id,
+            episode_id: item.episode_id,
+            scope: item.scope,
+            proposal_type: item.proposal_type,
+            title: item.title,
+            body: item.body,
+            from_title: item.from_title,
+            to_title: item.to_title,
+            label: item.label,
+            status: item.status,
+            agent: item.agent,
+            source: item.source,
+            created_at: item.created_at,
+            reviewed_at: item.reviewed_at,
+            promoted_memory_id: item.promoted_memory_id,
+            promoted_relation_id: item.promoted_relation_id,
+        })
+    }
+    api_guard(http.Response.json(200, ProposalsView { proposals: views }))
+}
+
+pub layer WebApp: http.App needs { sql.Db } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/api/health", 1)?
+        b.add(.Get, "/api/stats", 2)?
+        b.add(.Get, "/api/memories", 3)?
+        b.add(.Get, "/api/memories/{id}", 4)?
+        b.add(.Get, "/api/memories/{id}/history", 5)?
+        b.add(.Get, "/api/graph", 6)?
+        b.add(.Get, "/api/branches", 7)?
+        b.add(.Get, "/api/branches/{id}/preview", 8)?
+        b.add(.Get, "/api/proposals", 9)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let path: str = std.text.from_utf8_lossy(req.path())
+        let is_api: bool = path.starts_with("/api/") || path == "/api"
+        if is_api {
+            if req.method() != .Get {
+                return api_guard(http.Response.wrong_method_json("GET"))
+            }
+            if !origin_allowed(req) {
+                return api_guard(http.Response.error_json(403, "forbidden_origin", "cross-origin request rejected"))
+            }
+        }
+        if http.unmatched_response(req) is .Some(answer) {
+            return if is_api { api_guard(answer) } else { answer }
+        }
+        match req.route_id() {
+            0 => dashboard_response(),
+            1 => api_health(),
+            2 => api_stats(req),
+            3 => api_memories(req),
+            4 => api_memory_detail(req),
+            5 => api_memory_history(req),
+            6 => api_graph(req),
+            7 => api_branches(req),
+            8 => api_branch_review(req),
+            9 => api_proposals(req),
+            _ => http.Response.status(404),
+        }
+    }
+}
+
+pub fn serve(port: u16) -> () needs { std.sys.Host } fails { std.sys.IoError, http.RouteConflict } {
+    let db_path: str = blood_agent_memory.db_path() ?? "blood-memory.db"
+    try {
+        blood_agent_memory.ensure_private_file(db_path)?
+        provide { sql.sqlite.Open(db_path, .{}), WebApp } {
+            blood_agent_memory.init_schema()?
+            std.sys.Stdio.eprintln("hamer: dashboard on http://127.0.0.1:$port")
+            http.serve(port)?
+        }
+    } catch {
+        sql.Error.Connection => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Busy => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Timeout => fail std.sys.IoError { kind: .TimedOut, path: db_path },
+        sql.Error.UniqueViolation => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.ForeignKeyViolation => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Constraint => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Syntax { .. } => fail std.sys.IoError { kind: .Invalid, path: db_path },
+        sql.Error.NotFound => fail std.sys.IoError { kind: .NotFound, path: db_path },
+        sql.Error.Decode => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Transaction => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.MigrationMismatch { .. } => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        sql.Error.Usage => fail std.sys.IoError { kind: .Invalid, path: db_path },
+        sql.Error.Internal => fail std.sys.IoError { kind: .Other { code: 0 }, path: db_path },
+        _ => ?,
+    }
+}

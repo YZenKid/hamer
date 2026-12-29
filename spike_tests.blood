@@ -1,0 +1,32 @@
+namespace blood_agent_memory
+
+@derive(sql.Row, Show, Eq)
+struct SpikeRow {
+    id: i64,
+    body: str,
+}
+
+fn spike_open(path: str) -> () needs { sql.Db } fails { sql.Error } {
+    sql.exec_script("CREATE TABLE IF NOT EXISTS spike(id INTEGER PRIMARY KEY, body TEXT NOT NULL)")?
+    let _ = sql.exec("INSERT INTO spike(id, body) VALUES(1, ?)", [sql.text("hello blood")])?
+}
+
+fn spike_read() -> SpikeRow needs { sql.Db } fails { sql.Error } {
+    sql.query_one<SpikeRow>("SELECT id, body FROM spike WHERE id = 1", [])?
+}
+
+test "sqlite persists one row across reopen" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-spike")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            spike_open(path)?
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            let row = spike_read()?
+            assert row.id == 1
+            assert row.body == "hello blood"
+        }
+    }
+}

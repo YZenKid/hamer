@@ -1,0 +1,1070 @@
+namespace blood_agent_memory.mcp_server
+
+pub const SCHEMA_REMEMBER: str = r#"{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string", "description": "Memory namespace, for example repo:thebloods or agent:codex"},
+    "kind": {"type": "string", "description": "Memory kind, for example fact, decision, note, or task"},
+    "title": {"type": "string"},
+    "body": {"type": "string"},
+    "tags": {"type": "string", "default": ""},
+    "agent": {"type": "string", "description": "Agent provenance, for example codex, claude, or opencode"},
+    "source": {"type": "string", "description": "Origin reference for provenance"}
+  },
+  "required": ["scope", "kind", "title", "body", "agent", "source"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_RECALL: str = r#"{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string", "default": ""},
+    "query": {"type": "string", "default": ""},
+    "kind": {"type": "string", "default": ""},
+    "agent": {"type": "string", "default": ""},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 20},
+    "include_global": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true and scope is set, also return memories from the global scope."
+    }
+  },
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_GET_MEMORY: str = r#"{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "scope": {"type": "string"}
+  },
+  "required": ["id", "scope"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_UPDATE_MEMORY: str = r#"{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "expected_revision": {"type": "integer", "minimum": 1},
+    "title": {"type": "string"},
+    "body": {"type": "string"},
+    "tags": {"type": "string", "default": ""},
+    "agent": {"type": "string"},
+    "source": {"type": "string"}
+  },
+  "required": ["id", "scope", "expected_revision", "title", "body", "agent", "source"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_FORGET_MEMORY: str = r#"{
+  "type": "object",
+  "properties": {
+    "id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "expected_revision": {"type": "integer", "minimum": 1}
+  },
+  "required": ["id", "scope", "expected_revision"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_RELATE: str = r#"{
+  "type": "object",
+  "properties": {
+    "from_id": {"type": "integer"},
+    "to_id": {"type": "integer"},
+    "label": {"type": "string"},
+    "scope": {"type": "string"},
+    "agent": {"type": "string"}
+  },
+  "required": ["from_id", "to_id", "label", "scope", "agent"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_LIST_RELATIONS: str = r#"{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string", "default": ""},
+    "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}
+  },
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_HISTORY: str = r#"{
+  "type": "object",
+  "properties": {
+    "memory_id": {"type": "integer"},
+    "scope": {"type": "string"}
+  },
+  "required": ["memory_id", "scope"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_COUNT: str = r#"{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string", "default": ""}
+  },
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_BRANCH: str = r#"{
+  "type": "object",
+  "properties": {
+    "scope": {"type": "string"},
+    "name": {"type": "string"},
+    "agent": {"type": "string"}
+  },
+  "required": ["scope", "name", "agent"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_BRANCH_ID: str = r#"{
+  "type": "object",
+  "properties": {
+    "branch_id": {"type": "integer"},
+    "scope": {"type": "string"}
+  },
+  "required": ["branch_id", "scope"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_BRANCH_REMEMBER: str = r#"{
+  "type": "object",
+  "properties": {
+    "branch_id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "kind": {"type": "string"},
+    "title": {"type": "string"},
+    "body": {"type": "string"},
+    "tags": {"type": "string", "default": ""},
+    "agent": {"type": "string"},
+    "source": {"type": "string"}
+  },
+  "required": ["branch_id", "scope", "kind", "title", "body", "agent", "source"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_BRANCH_UPDATE: str = r#"{
+  "type": "object",
+  "properties": {
+    "branch_id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "memory_id": {"type": "integer"},
+    "expected_revision": {"type": "integer", "minimum": 1},
+    "kind": {"type": "string"},
+    "title": {"type": "string"},
+    "body": {"type": "string"},
+    "tags": {"type": "string", "default": ""},
+    "agent": {"type": "string"},
+    "source": {"type": "string"}
+  },
+  "required": ["branch_id", "scope", "memory_id", "expected_revision", "kind", "title", "body", "agent", "source"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_BRANCH_FORGET: str = r#"{
+  "type": "object",
+  "properties": {
+    "branch_id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "memory_id": {"type": "integer"},
+    "expected_revision": {"type": "integer", "minimum": 1}
+  },
+  "required": ["branch_id", "scope", "memory_id", "expected_revision"],
+  "additionalProperties": false
+}"#;
+
+pub const SCHEMA_MERGE_BRANCH: str = r#"{
+  "type": "object",
+  "properties": {
+    "branch_id": {"type": "integer"},
+    "scope": {"type": "string"},
+    "branch_head": {"type": "integer", "minimum": 0},
+    "target_head": {"type": "integer", "minimum": 0}
+  },
+  "required": ["branch_id", "scope", "branch_head", "target_head"],
+  "additionalProperties": false
+}"#;
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RememberArgs {
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str = "",
+    pub agent: str,
+    pub source: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RecallArgs {
+    pub scope: str = "",
+    pub query: str = "",
+    pub kind: str = "",
+    pub agent: str = "",
+    pub limit: u64 = 20,
+    pub include_global: bool = false,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct GetMemoryArgs {
+    pub id: i64,
+    pub scope: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct UpdateMemoryArgs {
+    pub id: i64,
+    pub scope: str,
+    pub expected_revision: i64,
+    pub title: str,
+    pub body: str,
+    pub tags: str = "",
+    pub agent: str,
+    pub source: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ForgetMemoryArgs {
+    pub id: i64,
+    pub scope: str,
+    pub expected_revision: i64,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct RelateArgs {
+    pub from_id: i64,
+    pub to_id: i64,
+    pub label: str,
+    pub scope: str,
+    pub agent: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ListRelationsArgs {
+    pub scope: str = "",
+    pub limit: u64 = 50,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct HistoryArgs {
+    pub memory_id: i64,
+    pub scope: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct CountArgs {
+    pub scope: str = "",
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchArgs {
+    pub scope: str,
+    pub name: str,
+    pub agent: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchIdArgs {
+    pub branch_id: i64,
+    pub scope: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchRememberArgs {
+    pub branch_id: i64,
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str = "",
+    pub agent: str,
+    pub source: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchUpdateArgs {
+    pub branch_id: i64,
+    pub scope: str,
+    pub memory_id: i64,
+    pub expected_revision: i64,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str = "",
+    pub agent: str,
+    pub source: str,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct BranchForgetArgs {
+    pub branch_id: i64,
+    pub scope: str,
+    pub memory_id: i64,
+    pub expected_revision: i64,
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct MergeBranchArgs {
+    pub branch_id: i64,
+    pub scope: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+}
+
+pub fn branch_error_result(e: blood_agent_memory.StoreError) -> mcp.Tool.Result {
+    match e {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("revision conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchNameConflict { name } => mcp.Tool.Result.error("branch name already exists: $name"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.InvalidProvider { provider } => {
+            mcp.Tool.Result.error("invalid provider: $provider")
+        }
+        blood_agent_memory.StoreError.ProviderFailed { reason } => {
+            mcp.Tool.Result.error("provider failed: $reason")
+        }
+        blood_agent_memory.StoreError.ProposalNotFound { id } => {
+            mcp.Tool.Result.error("proposal not found: id $id")
+        }
+        blood_agent_memory.StoreError.ProposalReviewed { id } => {
+            mcp.Tool.Result.error("proposal already reviewed: id $id")
+        }
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+    }
+}
+
+pub fn build_catalog() -> mcp.Catalog fails { mcp.Error } {
+    let remember_schema = mcp.Schema.parse(SCHEMA_REMEMBER)?
+    let recall_schema = mcp.Schema.parse(SCHEMA_RECALL)?
+    let get_schema = mcp.Schema.parse(SCHEMA_GET_MEMORY)?
+    let update_schema = mcp.Schema.parse(SCHEMA_UPDATE_MEMORY)?
+    let forget_schema = mcp.Schema.parse(SCHEMA_FORGET_MEMORY)?
+    let relate_schema = mcp.Schema.parse(SCHEMA_RELATE)?
+    let relations_schema = mcp.Schema.parse(SCHEMA_LIST_RELATIONS)?
+    let history_schema = mcp.Schema.parse(SCHEMA_HISTORY)?
+    let count_schema = mcp.Schema.parse(SCHEMA_COUNT)?
+    let branch_schema = mcp.Schema.parse(SCHEMA_BRANCH)?
+    let branch_id_schema = mcp.Schema.parse(SCHEMA_BRANCH_ID)?
+    let branch_id_schema_again = mcp.Schema.parse(SCHEMA_BRANCH_ID)?
+    let branch_id_schema_third = mcp.Schema.parse(SCHEMA_BRANCH_ID)?
+    let branch_remember_schema = mcp.Schema.parse(SCHEMA_BRANCH_REMEMBER)?
+    let branch_update_schema = mcp.Schema.parse(SCHEMA_BRANCH_UPDATE)?
+    let branch_forget_schema = mcp.Schema.parse(SCHEMA_BRANCH_FORGET)?
+    let merge_branch_schema = mcp.Schema.parse(SCHEMA_MERGE_BRANCH)?
+    mcp.Catalog.new(tools: [
+        mcp.Tool.new(
+            "remember",
+            "Store a new memory with scope, provenance, and tags.",
+            move remember_schema,
+        ),
+        mcp.Tool.new(
+            "recall",
+            "Search active memories by scope, text query, kind, or agent; optionally include global memories with the active scope.",
+            move recall_schema,
+        ),
+        mcp.Tool.new(
+            "get_memory",
+            "Fetch one active memory by id and scope.",
+            move get_schema,
+        ),
+        mcp.Tool.new(
+            "update_memory",
+            "Update a memory using its expected revision.",
+            move update_schema,
+        ),
+        mcp.Tool.new(
+            "forget_memory",
+            "Soft-delete a memory using its expected revision.",
+            move forget_schema,
+        ),
+        mcp.Tool.new(
+            "relate",
+            "Create a labeled relation between two memories in one scope.",
+            move relate_schema,
+        ),
+        mcp.Tool.new(
+            "list_relations",
+            "List active relations, optionally filtered by scope.",
+            move relations_schema,
+        ),
+        mcp.Tool.new(
+            "history",
+            "List all revisions of a memory in a scope, newest first.",
+            move history_schema,
+        ),
+        mcp.Tool.new(
+            "count",
+            "Count active memories, optionally filtered by scope.",
+            move count_schema,
+        ),
+        mcp.Tool.new(
+            "create_branch",
+            "Create an isolated branch in one scope.",
+            move branch_schema,
+        ),
+        mcp.Tool.new(
+            "preview_branch",
+            "Inspect reviewable diff and conflicts for a branch.",
+            move branch_id_schema,
+        ),
+        mcp.Tool.new(
+            "branch_remember",
+            "Stage a new memory on a branch.",
+            move branch_remember_schema,
+        ),
+        mcp.Tool.new(
+            "branch_update",
+            "Stage an update to an existing memory on a branch.",
+            move branch_update_schema,
+        ),
+        mcp.Tool.new(
+            "branch_forget",
+            "Stage a soft-delete of an existing memory on a branch.",
+            move branch_forget_schema,
+        ),
+        mcp.Tool.new(
+            "merge_branch",
+            "Atomically apply reviewed branch changes using branch and target head checks.",
+            move merge_branch_schema,
+        ),
+        mcp.Tool.new(
+            "rebase_branch",
+            "Refresh staged base revisions against current main and return a preview.",
+            move branch_id_schema_again,
+        ),
+        mcp.Tool.new(
+            "abort_branch",
+            "Close a branch without applying its changes.",
+            move branch_id_schema_third,
+        ),
+    ])?
+}
+
+fn structured_result<T: std.Json>(value: T) -> mcp.Tool.Result {
+    match try mcp.Tool.Result.structured(value) {
+        .Ok(result) => result,
+        .Err(err) => mcp.Tool.Result.error("failed to encode result: ${err.message}"),
+    }
+}
+
+fn memory_jsons(move items: Vec<blood_agent_memory.Memory>) -> Vec<blood_agent_memory.MemoryJson> {
+    let out: Vec<blood_agent_memory.MemoryJson> = []
+    for item in move items {
+        out.push(blood_agent_memory.memory_json(move item))
+    }
+    out
+}
+
+fn revision_jsons(move rows: Vec<blood_agent_memory.RevisionRow>) -> Vec<blood_agent_memory.RevisionJson> {
+    let out: Vec<blood_agent_memory.RevisionJson> = []
+    for row in move rows {
+        out.push(blood_agent_memory.revision_json(move row))
+    }
+    out
+}
+
+fn relation_jsons(move items: Vec<blood_agent_memory.Relation>) -> Vec<blood_agent_memory.RelationJson> {
+    let out: Vec<blood_agent_memory.RelationJson> = []
+    for item in move items {
+        out.push(blood_agent_memory.relation_json(move item))
+    }
+    out
+}
+
+fn decode_error(bad: std.json.Bad) -> mcp.Tool.Result {
+    mcp.Tool.Result.error("invalid arguments: ${bad.format()}")
+}
+
+fn handle_remember(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<RememberArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let saved = blood_agent_memory.remember(
+            args.scope,
+            args.kind,
+            args.title,
+            args.body,
+            args.tags,
+            args.agent,
+            args.source,
+            now,
+        )?
+        structured_result(blood_agent_memory.memory_json(move saved))
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_recall(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<RecallArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let items = blood_agent_memory.recall_with_global(
+            args.scope,
+            args.query,
+            args.kind,
+            args.agent,
+            args.limit,
+            args.include_global,
+        )?
+        structured_result(blood_agent_memory.MemoriesJson {
+            memories: memory_jsons(move items),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_get_memory(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<GetMemoryArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        match blood_agent_memory.get_memory(args.id, args.scope)? {
+            .Some(found) => structured_result(blood_agent_memory.memory_json(move found)),
+            .None => mcp.Tool.Result.error(
+                "memory not found: id ${args.id} in scope ${args.scope}",
+            ),
+        }
+    } catch {
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_update_memory(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<UpdateMemoryArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let updated = blood_agent_memory.update_memory(
+            args.id,
+            args.scope,
+            args.expected_revision,
+            args.title,
+            args.body,
+            args.tags,
+            args.agent,
+            args.source,
+            now,
+        )?
+        structured_result(blood_agent_memory.memory_json(move updated))
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_forget_memory(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<ForgetMemoryArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        blood_agent_memory.forget_memory(args.id, args.scope, args.expected_revision, now)?
+        structured_result(blood_agent_memory.OkJson { ok: true })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_relate(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<RelateArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let relation = blood_agent_memory.relate(
+            args.from_id,
+            args.to_id,
+            args.label,
+            args.scope,
+            args.agent,
+            now,
+        )?
+        structured_result(blood_agent_memory.relation_json(move relation))
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_list_relations(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<ListRelationsArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let items = blood_agent_memory.list_relations(args.scope, args.limit)?
+        structured_result(blood_agent_memory.RelationsJson {
+            relations: relation_jsons(move items),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_history(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<HistoryArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let rows = blood_agent_memory.history(args.memory_id, args.scope)?
+        structured_result(blood_agent_memory.HistoryJson {
+            memory_id: args.memory_id,
+            revisions: revision_jsons(move rows),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error(
+                "revision conflict for id $id: expected $expected, actual $actual",
+            )
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_count(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<CountArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let total = blood_agent_memory.count_memories(args.scope)?
+        structured_result(blood_agent_memory.CountJson { count: total })
+    } catch {
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_create_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let created = blood_agent_memory.create_branch(args.scope, args.name, args.agent, now)?
+        structured_result(blood_agent_memory.branch_json(move created))
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchNameConflict { name } => mcp.Tool.Result.error("branch name already exists: $name"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.NotFound { .. }
+        | blood_agent_memory.StoreError.RevisionConflict { .. }
+        | blood_agent_memory.StoreError.ScopeMismatch { .. }
+        | blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_preview_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db } {
+    let args = match try std.json.decode<BranchIdArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let preview = blood_agent_memory.preview_branch(args.branch_id, args.scope)?
+        structured_result(blood_agent_memory.merge_preview_json(move preview))
+    } catch {
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { .. }
+        | blood_agent_memory.StoreError.RevisionConflict { .. }
+        | blood_agent_memory.StoreError.ScopeMismatch { .. }
+        | blood_agent_memory.StoreError.BranchNameConflict { .. }
+        | blood_agent_memory.StoreError.BranchHeadConflict { .. }
+        | blood_agent_memory.StoreError.TargetHeadConflict { .. }
+        | blood_agent_memory.StoreError.MergeConflict { .. }
+        | blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_branch_remember(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchRememberArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let saved = blood_agent_memory.branch_remember(
+            args.branch_id, args.scope, args.kind, args.title, args.body, args.tags, args.agent, args.source, now,
+        )?
+        structured_result(blood_agent_memory.BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: blood_agent_memory.branch_change_json(move saved.change),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("revision conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchNameConflict { name } => mcp.Tool.Result.error("branch name already exists: $name"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_branch_update(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchUpdateArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let saved = blood_agent_memory.branch_update(
+            args.branch_id, args.scope, args.memory_id, args.expected_revision,
+            args.kind, args.title, args.body, args.tags, args.agent, args.source, now,
+        )?
+        structured_result(blood_agent_memory.BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: blood_agent_memory.branch_change_json(move saved.change),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("revision conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchNameConflict { name } => mcp.Tool.Result.error("branch name already exists: $name"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_branch_forget(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchForgetArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    let now = blood_agent_memory.now_epoch_ms()
+    try {
+        let saved = blood_agent_memory.branch_forget(args.branch_id, args.scope, args.memory_id, args.expected_revision, now)?
+        structured_result(blood_agent_memory.BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: blood_agent_memory.branch_change_json(move saved.change),
+        })
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { id } => mcp.Tool.Result.error("not found: id $id"),
+        blood_agent_memory.StoreError.RevisionConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("revision conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.ScopeMismatch { id } => mcp.Tool.Result.error("scope mismatch for id $id"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchNameConflict { name } => mcp.Tool.Result.error("branch name already exists: $name"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_merge_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<MergeBranchArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let merged = blood_agent_memory.merge_branch(
+            args.branch_id, args.scope, args.branch_head, args.target_head, blood_agent_memory.now_epoch_ms(),
+        )?
+        structured_result(blood_agent_memory.merge_result_json(move merged))
+    } catch {
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.BranchHeadConflict { id, expected, actual } => {
+            mcp.Tool.Result.error("branch head conflict for id $id: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.TargetHeadConflict { scope, expected, actual } => {
+            mcp.Tool.Result.error("target head conflict for scope $scope: expected $expected, actual $actual")
+        }
+        blood_agent_memory.StoreError.MergeConflict { id, conflicts } => {
+            mcp.Tool.Result.error("merge conflict for branch $id: $conflicts conflicting changes")
+        }
+        blood_agent_memory.StoreError.NotFound { .. }
+        | blood_agent_memory.StoreError.RevisionConflict { .. }
+        | blood_agent_memory.StoreError.ScopeMismatch { .. }
+        | blood_agent_memory.StoreError.BranchNameConflict { .. }
+        | blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_rebase_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchIdArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let preview = blood_agent_memory.rebase_branch(args.branch_id, args.scope, blood_agent_memory.now_epoch_ms())?
+        structured_result(blood_agent_memory.merge_preview_json(move preview))
+    } catch {
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { .. }
+        | blood_agent_memory.StoreError.RevisionConflict { .. }
+        | blood_agent_memory.StoreError.ScopeMismatch { .. }
+        | blood_agent_memory.StoreError.BranchNameConflict { .. }
+        | blood_agent_memory.StoreError.BranchHeadConflict { .. }
+        | blood_agent_memory.StoreError.TargetHeadConflict { .. }
+        | blood_agent_memory.StoreError.MergeConflict { .. }
+        | blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+fn handle_abort_branch(args_raw: str) -> mcp.Tool.Result needs { sql.Db, std.sys.Clock } {
+    let args = match try std.json.decode<BranchIdArgs>(args_raw) {
+        .Ok(value) => value,
+        .Err(bad) => return decode_error(bad),
+    }
+    try {
+        let aborted = blood_agent_memory.abort_branch(args.branch_id, args.scope, blood_agent_memory.now_epoch_ms())?
+        structured_result(blood_agent_memory.branch_json(move aborted))
+    } catch {
+        blood_agent_memory.StoreError.BranchNotFound { id } => mcp.Tool.Result.error("branch not found: id $id"),
+        blood_agent_memory.StoreError.BranchClosed { id } => mcp.Tool.Result.error("branch closed: id $id"),
+        blood_agent_memory.StoreError.InvalidInput { field } => mcp.Tool.Result.error("invalid input: $field"),
+        blood_agent_memory.StoreError.NotFound { .. }
+        | blood_agent_memory.StoreError.RevisionConflict { .. }
+        | blood_agent_memory.StoreError.ScopeMismatch { .. }
+        | blood_agent_memory.StoreError.BranchNameConflict { .. }
+        | blood_agent_memory.StoreError.BranchHeadConflict { .. }
+        | blood_agent_memory.StoreError.TargetHeadConflict { .. }
+        | blood_agent_memory.StoreError.MergeConflict { .. }
+        | blood_agent_memory.StoreError.Db => mcp.Tool.Result.error("database store error"),
+        _ => mcp.Tool.Result.error("database error"),
+    }
+}
+
+pub fn dispatch_tool(name: str, args_raw: str) -> mcp.Tool.Result
+    needs { sql.Db, std.sys.Clock }
+{
+    if name == "remember" {
+        handle_remember(args_raw)
+    } else if name == "recall" {
+        handle_recall(args_raw)
+    } else if name == "get_memory" {
+        handle_get_memory(args_raw)
+    } else if name == "update_memory" {
+        handle_update_memory(args_raw)
+    } else if name == "forget_memory" {
+        handle_forget_memory(args_raw)
+    } else if name == "relate" {
+        handle_relate(args_raw)
+    } else if name == "list_relations" {
+        handle_list_relations(args_raw)
+    } else if name == "history" {
+        handle_history(args_raw)
+    } else if name == "count" {
+        handle_count(args_raw)
+    } else if name == "create_branch" {
+        handle_create_branch(args_raw)
+    } else if name == "preview_branch" {
+        handle_preview_branch(args_raw)
+    } else if name == "branch_remember" {
+        handle_branch_remember(args_raw)
+    } else if name == "branch_update" {
+        handle_branch_update(args_raw)
+    } else if name == "branch_forget" {
+        handle_branch_forget(args_raw)
+    } else if name == "merge_branch" {
+        handle_merge_branch(args_raw)
+    } else if name == "rebase_branch" {
+        handle_rebase_branch(args_raw)
+    } else if name == "abort_branch" {
+        handle_abort_branch(args_raw)
+    } else {
+        mcp.Tool.Result.error("unknown tool: $name")
+    }
+}
+
+pub fn serve() -> u8 needs { std.sys.Host } {
+    let path = blood_agent_memory.db_path() ?? "blood-memory.db"
+    try {
+        blood_agent_memory.ensure_private_file(path)?
+        provide { sql.sqlite.Open(path, .{}) } {
+            blood_agent_memory.init_schema()?
+            let catalog = build_catalog()?
+            let session = mcp.Session.new(
+                mcp.Session.Config.new("hamer", "0.1.0"),
+                move catalog,
+            )?
+            let runner = mcp.stdio.Runner.new()
+            while runner.next(mut session)? is .Some(event) {
+                match move event {
+                    .CallTool(call) => {
+                        let result = dispatch_tool(call.name, call.arguments_raw)
+                        let _ = session.reply_tool(call.id, move result)
+                    }
+                    _ => ()
+                }
+            }
+            0
+        }
+    } catch {
+        mcp.Error { message, .. } => {
+            std.sys.Stdio.eprintln("hamer mcp: $message")
+            1
+        }
+        mcp.stdio.Error { message, .. } => {
+            std.sys.Stdio.eprintln("hamer mcp: $message")
+            1
+        }
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("hamer mcp: I/O error ($kind) at $path")
+            1
+        }
+        e => {
+            std.sys.Stdio.eprintln("hamer mcp: database error: $e")
+            1
+        }
+    }
+}

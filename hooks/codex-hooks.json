@@ -1,0 +1,28 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /absolute/path/to/hamer/hooks/auto_recall.py --host codex",
+            "timeout": 3,
+            "statusMessage": "Recalling scoped project memory"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 /absolute/path/to/hamer/hooks/auto_recall.py --host codex",
+            "timeout": 3
+          }
+        ]
+      }
+    ]
+  }
+}

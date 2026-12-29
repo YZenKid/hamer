@@ -1,0 +1,1484 @@
+namespace blood_agent_memory
+
+@derive(Eq, Show, std.Json)
+pub struct MemoryJson {
+    pub id: i64,
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub revision: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub deleted: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RevisionJson {
+    pub revision: i64,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub changed_at: i64,
+    pub action: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RelationJson {
+    pub id: i64,
+    pub from_id: i64,
+    pub to_id: i64,
+    pub label: str,
+    pub scope: str,
+    pub agent: str,
+    pub created_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MemoriesJson {
+    pub memories: Vec<MemoryJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RelationsJson {
+    pub relations: Vec<RelationJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct HistoryJson {
+    pub memory_id: i64,
+    pub revisions: Vec<RevisionJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct CountJson {
+    pub count: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct OkJson {
+    pub ok: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct PurgeJson {
+    pub purged: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct InitJson {
+    pub ok: bool,
+    pub db_path: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct StatusJson {
+    pub app_version: str,
+    pub schema_version: i64,
+    pub from_version: i64,
+    pub migrated: bool,
+    pub db_path: str,
+    pub scope: str,
+    pub count: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct EpisodeJson {
+    pub id: i64,
+    pub scope: str,
+    pub source: str,
+    pub agent: str,
+    pub provider: str,
+    pub content: str,
+    pub retention_until: i64,
+    pub created_at: i64,
+    pub deleted: bool,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProposalJson {
+    pub id: i64,
+    pub episode_id: i64,
+    pub scope: str,
+    pub proposal_type: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub from_title: str,
+    pub to_title: str,
+    pub label: str,
+    pub status: str,
+    pub agent: str,
+    pub source: str,
+    pub created_at: i64,
+    pub reviewed_at: i64,
+    pub promoted_memory_id: i64,
+    pub promoted_relation_id: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ProposalsJson {
+    pub proposals: Vec<ProposalJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct IngestJson {
+    pub episode: EpisodeJson,
+    pub provider: str,
+    pub proposals: Vec<ProposalJson>,
+}
+
+pub fn episode_json(move e: Episode) -> EpisodeJson {
+    EpisodeJson {
+        id: e.id,
+        scope: e.scope,
+        source: e.source,
+        agent: e.agent,
+        provider: e.provider,
+        content: e.content,
+        retention_until: e.retention_until,
+        created_at: e.created_at,
+        deleted: e.deleted,
+    }
+}
+
+pub fn proposal_json(move p: Proposal) -> ProposalJson {
+    ProposalJson {
+        id: p.id,
+        episode_id: p.episode_id,
+        scope: p.scope,
+        proposal_type: p.proposal_type,
+        title: p.title,
+        body: p.body,
+        tags: p.tags,
+        from_title: p.from_title,
+        to_title: p.to_title,
+        label: p.label,
+        status: p.status,
+        agent: p.agent,
+        source: p.source,
+        created_at: p.created_at,
+        reviewed_at: p.reviewed_at,
+        promoted_memory_id: p.promoted_memory_id,
+        promoted_relation_id: p.promoted_relation_id,
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BranchJson {
+    pub id: i64,
+    pub scope: str,
+    pub name: str,
+    pub head: i64,
+    pub agent: str,
+    pub created_at: i64,
+    pub merged_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BranchChangeJson {
+    pub id: i64,
+    pub branch_id: i64,
+    pub memory_id: i64,
+    pub op: str,
+    pub base_revision: i64,
+    pub base_deleted: bool,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+    pub changed_at: i64,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BranchWriteJson {
+    pub branch_head: i64,
+    pub change: BranchChangeJson,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct DiffEntryJson {
+    pub memory_id: i64,
+    pub op: str,
+    pub status: str,
+    pub conflict: str,
+    pub before_title: str,
+    pub before_body: str,
+    pub before_tags: str,
+    pub before_revision: i64,
+    pub after_title: str,
+    pub after_body: str,
+    pub after_tags: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MergePreviewJson {
+    pub branch_id: i64,
+    pub scope: str,
+    pub name: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+    pub ready: bool,
+    pub conflicts: i64,
+    pub changes: Vec<DiffEntryJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MergeMappingJson {
+    pub branch_memory_id: i64,
+    pub memory_id: i64,
+    pub action: str,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct MergeResultJson {
+    pub branch_id: i64,
+    pub scope: str,
+    pub name: str,
+    pub branch_head: i64,
+    pub target_head: i64,
+    pub applied: i64,
+    pub created: i64,
+    pub updated: i64,
+    pub deleted: i64,
+    pub mappings: Vec<MergeMappingJson>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct BranchesJson {
+    pub branches: Vec<BranchJson>,
+}
+
+pub fn memory_json(move m: Memory) -> MemoryJson {
+    MemoryJson {
+        id: m.id,
+        scope: m.scope,
+        kind: m.kind,
+        title: m.title,
+        body: m.body,
+        tags: m.tags,
+        agent: m.agent,
+        source: m.source,
+        revision: m.revision,
+        created_at: m.created_at,
+        updated_at: m.updated_at,
+        deleted: m.deleted,
+    }
+}
+
+pub fn revision_json(move r: RevisionRow) -> RevisionJson {
+    RevisionJson {
+        revision: r.revision,
+        title: r.title,
+        body: r.body,
+        tags: r.tags,
+        agent: r.agent,
+        source: r.source,
+        changed_at: r.changed_at,
+        action: r.action,
+    }
+}
+
+pub fn relation_json(move r: Relation) -> RelationJson {
+    RelationJson {
+        id: r.id,
+        from_id: r.from_id,
+        to_id: r.to_id,
+        label: r.label,
+        scope: r.scope,
+        agent: r.agent,
+        created_at: r.created_at,
+    }
+}
+
+pub fn branch_json(move b: Branch) -> BranchJson {
+    BranchJson {
+        id: b.id,
+        scope: b.scope,
+        name: b.name,
+        head: b.head,
+        agent: b.agent,
+        created_at: b.created_at,
+        merged_at: b.merged_at,
+    }
+}
+
+pub fn branch_change_json(move c: BranchChange) -> BranchChangeJson {
+    BranchChangeJson {
+        id: c.id,
+        branch_id: c.branch_id,
+        memory_id: c.memory_id,
+        op: c.op,
+        base_revision: c.base_revision,
+        base_deleted: c.base_deleted,
+        kind: c.kind,
+        title: c.title,
+        body: c.body,
+        tags: c.tags,
+        agent: c.agent,
+        source: c.source,
+        changed_at: c.changed_at,
+    }
+}
+
+pub fn diff_entry_json(move d: DiffEntry) -> DiffEntryJson {
+    DiffEntryJson {
+        memory_id: d.memory_id,
+        op: d.op,
+        status: d.status,
+        conflict: d.conflict,
+        before_title: d.before_title,
+        before_body: d.before_body,
+        before_tags: d.before_tags,
+        before_revision: d.before_revision,
+        after_title: d.after_title,
+        after_body: d.after_body,
+        after_tags: d.after_tags,
+    }
+}
+
+pub fn merge_preview_json(move p: MergePreview) -> MergePreviewJson {
+    let changes: Vec<DiffEntryJson> = []
+    for entry in move p.changes {
+        changes.push(diff_entry_json(move entry))
+    }
+    MergePreviewJson {
+        branch_id: p.branch_id,
+        scope: p.scope,
+        name: p.name,
+        branch_head: p.branch_head,
+        target_head: p.target_head,
+        ready: p.ready,
+        conflicts: p.conflicts,
+        changes,
+    }
+}
+
+pub fn merge_result_json(move r: MergeResult) -> MergeResultJson {
+    let mappings: Vec<MergeMappingJson> = []
+    for item in move r.mappings {
+        mappings.push(MergeMappingJson {
+            branch_memory_id: item.branch_memory_id,
+            memory_id: item.memory_id,
+            action: item.action,
+        })
+    }
+    MergeResultJson {
+        branch_id: r.branch_id,
+        scope: r.scope,
+        name: r.name,
+        branch_head: r.branch_head,
+        target_head: r.target_head,
+        applied: r.applied,
+        created: r.created,
+        updated: r.updated,
+        deleted: r.deleted,
+        mappings,
+    }
+}
+
+pub fn now_epoch_ms() -> i64 needs { std.sys.Clock } {
+    std.time.wall_ns() / 1_000_000
+}
+
+pub fn db_path() -> Option<str> needs { std.sys.Env } {
+    match std.sys.Env.var("BAM_DB") {
+        .Some(value) => {
+            if value.trim().is_empty() {
+                .Some("blood-memory.db")
+            } else {
+                .Some(value)
+            }
+        }
+        .None => .Some("blood-memory.db"),
+    }
+}
+
+pub fn usage_text() -> str {
+    "usage: hamer <init|remember|recall|get|update|forget|relate|relations|unrelate|history|count|branch|branches|branch-remember|branch-update|branch-forget|preview-branch|merge-branch|abort-branch|rebase-branch|eval|status|backup|restore|ingest|purge|episode|delete-episode|proposals|review-proposal|mcp|serve> [--flag value ...]"
+}
+
+@derive(Eq, Show)
+pub enum CliError {
+    Usage { message: str }
+    NotFound { message: str }
+}
+
+pub struct CliArgs {
+    pub command: str,
+    pub flags: Vec<(str, str)>,
+    pub positionals: Vec<str>,
+}
+
+pub fn parse_args(args: [str]) -> CliArgs fails { CliError } {
+    if args.is_empty() {
+        fail CliError.Usage { message: "missing command" }
+    }
+    let command = args[0].clone()
+    let flags: Vec<(str, str)> = []
+    let positionals: Vec<str> = []
+    let i: u64 = 1
+    while i < args.len() {
+        let arg = args[i]
+        if arg.starts_with("--") {
+            if arg == "--" {
+                let j = i + 1
+                while j < args.len() {
+                    positionals.push(args[j].clone())
+                    j = j + 1
+                }
+                break
+            }
+            let name = arg[2..arg.len()].clone()
+            if name.is_empty() {
+                fail CliError.Usage { message: "invalid flag: --" }
+            }
+            if i + 1 >= args.len() {
+                fail CliError.Usage { message: "missing value for --$name" }
+            }
+            flags.push((name, args[i + 1].clone()))
+            i = i + 2
+        } else {
+            positionals.push(arg.clone())
+            i = i + 1
+        }
+    }
+    CliArgs { command, flags, positionals }
+}
+
+pub fn flag(a: CliArgs, name: str) -> Option<str> {
+    for (key, value) in a.flags {
+        if key == name {
+            return .Some(value.clone())
+        }
+    }
+    .None
+}
+
+fn flag_alias(a: CliArgs, primary: str, alias: str) -> Option<str> {
+    match flag(a, primary) {
+        .Some(value) => .Some(value),
+        .None => flag(a, alias),
+    }
+}
+
+fn flag_or(a: CliArgs, name: str, fallback: str) -> str {
+    match flag(a, name) {
+        .Some(value) => value,
+        .None => fallback.clone(),
+    }
+}
+
+fn need_flag(a: CliArgs, name: str) -> str fails { CliError } {
+    match flag(a, name) {
+        .Some(value) => value,
+        .None => fail CliError.Usage { message: "missing required flag --$name" },
+    }
+}
+
+fn need_flag_alias(a: CliArgs, primary: str, alias: str) -> str fails { CliError } {
+    match flag_alias(a, primary, alias) {
+        .Some(value) => value,
+        .None => fail CliError.Usage { message: "missing required flag --$primary" },
+    }
+}
+
+fn need_i64(a: CliArgs, name: str) -> i64 fails { CliError } {
+    let raw = need_flag(a, name)?
+    try {
+        std.num.parse_i64(raw)?
+    } catch {
+        _ => fail CliError.Usage { message: "invalid integer for --$name: $raw" },
+    }
+}
+
+fn need_i64_alias(a: CliArgs, primary: str, alias: str) -> i64 fails { CliError } {
+    let raw = need_flag_alias(a, primary, alias)?
+    try {
+        std.num.parse_i64(raw)?
+    } catch {
+        _ => fail CliError.Usage { message: "invalid integer for --$primary: $raw" },
+    }
+}
+
+fn optional_u64(a: CliArgs, name: str, fallback: u64) -> u64 fails { CliError } {
+    match flag(a, name) {
+        .None => fallback,
+        .Some(raw) => try {
+            std.num.parse_u64(raw)?
+        } catch {
+            _ => fail CliError.Usage { message: "invalid integer for --$name: $raw" },
+        },
+    }
+}
+
+fn optional_bool(a: CliArgs, name: str, fallback: bool) -> bool fails { CliError } {
+    match flag(a, name) {
+        .None => fallback,
+        .Some(raw) => {
+            let value = raw.trim()
+            if value == "true" {
+                true
+            } else if value == "false" {
+                false
+            } else {
+                fail CliError.Usage { message: "invalid boolean for --$name: $raw" }
+            }
+        }
+    }
+}
+
+fn check_flags(a: CliArgs, allowed: [str]) fails { CliError } {
+    if !a.positionals.is_empty() {
+        fail CliError.Usage { message: "unexpected argument: ${a.positionals[0]}" }
+    }
+    for (key, _) in a.flags {
+        let known = false
+        for i in 0..allowed.len() {
+            if allowed[i] == key {
+                known = true
+            }
+        }
+        if !known {
+            fail CliError.Usage { message: "unknown flag --$key" }
+        }
+    }
+}
+
+fn emit<T: std.Json>(value: T) -> () needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let line = std.json.encode(value)
+    std.sys.Stdio.write_out("$line\n")?
+}
+
+fn cmd_init(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, [])?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+    }
+    emit(InitJson { ok: true, db_path: path })?
+}
+
+fn cmd_remember(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["scope", "kind", "title", "body", "tags", "agent", "source"])?
+    let scope = need_flag(a, "scope")?
+    let kind = need_flag(a, "kind")?
+    let title = need_flag(a, "title")?
+    let body = need_flag(a, "body")?
+    let tags = flag_or(a, "tags", "")
+    let agent = need_flag(a, "agent")?
+    let source = need_flag(a, "source")?
+    let path = db_path() ?? "blood-memory.db"
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let saved = remember(scope, kind, title, body, tags, agent, source, now)?
+        emit(memory_json(move saved))?
+    }
+}
+
+fn cmd_recall(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["scope", "query", "kind", "agent", "limit", "include-global"])?
+    let scope = flag_or(a, "scope", "")
+    let query = flag_or(a, "query", "")
+    let kind = flag_or(a, "kind", "")
+    let agent = flag_or(a, "agent", "")
+    let limit = optional_u64(a, "limit", 20)?
+    let include_global = optional_bool(a, "include-global", false)?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let items = recall_with_global(scope, query, kind, agent, limit, include_global)?
+        for item in move items {
+            emit(memory_json(move item))?
+        }
+    }
+}
+
+fn cmd_get(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["id", "memory-id", "scope"])?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        match get_memory(id, scope)? {
+            .Some(m) => emit(memory_json(move m))?,
+            .None => fail CliError.NotFound { message: "memory not found: id $id in scope $scope" },
+        }
+    }
+}
+
+fn cmd_update(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, [
+        "id", "memory-id", "scope", "revision", "expected-revision",
+        "title", "body", "tags", "agent", "source",
+    ])?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let revision = need_i64_alias(a, "revision", "expected-revision")?
+    let title = need_flag(a, "title")?
+    let body = need_flag(a, "body")?
+    let tags = flag_or(a, "tags", "")
+    let agent = need_flag(a, "agent")?
+    let source = need_flag(a, "source")?
+    let path = db_path() ?? "blood-memory.db"
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let updated = update_memory(id, scope, revision, title, body, tags, agent, source, now)?
+        emit(memory_json(move updated))?
+    }
+}
+
+fn cmd_forget(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["id", "memory-id", "scope", "revision", "expected-revision"])?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let revision = need_i64_alias(a, "revision", "expected-revision")?
+    let path = db_path() ?? "blood-memory.db"
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        forget_memory(id, scope, revision, now)?
+    }
+    emit(OkJson { ok: true })?
+}
+
+fn cmd_relate(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["from-id", "from", "to-id", "to", "label", "scope", "agent"])?
+    let from_id = need_i64_alias(a, "from-id", "from")?
+    let to_id = need_i64_alias(a, "to-id", "to")?
+    let label = need_flag(a, "label")?
+    let scope = need_flag(a, "scope")?
+    let agent = need_flag(a, "agent")?
+    let path = db_path() ?? "blood-memory.db"
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let relation = relate(from_id, to_id, label, scope, agent, now)?
+        emit(relation_json(move relation))?
+    }
+}
+
+fn cmd_relations(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["scope", "limit"])?
+    let scope = flag_or(a, "scope", "")
+    let limit = optional_u64(a, "limit", 50)?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let items = list_relations(scope, limit)?
+        for relation in move items {
+            emit(relation_json(move relation))?
+        }
+    }
+}
+
+fn cmd_unrelate(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["id", "relation-id", "scope"])?
+    let id = need_i64_alias(a, "id", "relation-id")?
+    let scope = need_flag(a, "scope")?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        unrelate(id, scope)?
+    }
+    emit(OkJson { ok: true })?
+}
+
+fn cmd_history(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["id", "memory-id", "scope"])?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let rows = history(id, scope)?
+        for row in move rows {
+            emit(revision_json(move row))?
+        }
+    }
+}
+
+fn cmd_count(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["scope"])?
+    let scope = flag_or(a, "scope", "")
+    let path = db_path() ?? "blood-memory.db"
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+        let total = count_memories(scope)?
+        emit(CountJson { count: total })?
+    }
+}
+
+fn cmd_branch(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, StoreError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["scope", "name", "agent"])?
+    let scope = need_flag(a, "scope")?
+    let name = need_flag(a, "name")?
+    let agent = need_flag(a, "agent")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let created = create_branch(scope, name, agent, now)?
+        emit(branch_json(move created))?
+    }
+}
+
+fn cmd_branches(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, StoreError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["scope"])?
+    let scope = flag_or(a, "scope", "")
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let items = list_branches(scope)?
+        let out: Vec<BranchJson> = []
+        for item in move items {
+            out.push(branch_json(move item))
+        }
+        emit(BranchesJson { branches: out })?
+    }
+}
+
+fn cmd_branch_remember(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "scope", "kind", "title", "body", "tags", "agent", "source"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let scope = need_flag(a, "scope")?
+    let kind = need_flag(a, "kind")?
+    let title = need_flag(a, "title")?
+    let body = need_flag(a, "body")?
+    let tags = flag_or(a, "tags", "")
+    let agent = need_flag(a, "agent")?
+    let source = need_flag(a, "source")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let saved = branch_remember(branch_id, scope, kind, title, body, tags, agent, source, now)?
+        emit(BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: branch_change_json(move saved.change),
+        })?
+    }
+}
+
+fn cmd_branch_update(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, [
+        "branch-id", "branch", "id", "memory-id", "scope", "revision", "expected-revision",
+        "kind", "title", "body", "tags", "agent", "source",
+    ])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let revision = need_i64_alias(a, "revision", "expected-revision")?
+    let kind = need_flag(a, "kind")?
+    let title = need_flag(a, "title")?
+    let body = need_flag(a, "body")?
+    let tags = flag_or(a, "tags", "")
+    let agent = need_flag(a, "agent")?
+    let source = need_flag(a, "source")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let saved = branch_update(branch_id, scope, id, revision, kind, title, body, tags, agent, source, now)?
+        emit(BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: branch_change_json(move saved.change),
+        })?
+    }
+}
+
+fn cmd_branch_forget(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "id", "memory-id", "scope", "revision", "expected-revision"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let id = need_i64_alias(a, "id", "memory-id")?
+    let scope = need_flag(a, "scope")?
+    let revision = need_i64_alias(a, "revision", "expected-revision")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let saved = branch_forget(branch_id, scope, id, revision, now)?
+        emit(BranchWriteJson {
+            branch_head: saved.branch_head,
+            change: branch_change_json(move saved.change),
+        })?
+    }
+}
+
+fn cmd_preview_branch(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "scope"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let scope = need_flag(a, "scope")?
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let preview = preview_branch(branch_id, scope)?
+        emit(merge_preview_json(move preview))?
+    }
+}
+
+fn cmd_merge_branch(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "scope", "branch-head", "target-head"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let scope = need_flag(a, "scope")?
+    let branch_head = need_i64(a, "branch-head")?
+    let target_head = need_i64(a, "target-head")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let merged = merge_branch(branch_id, scope, branch_head, target_head, now)?
+        emit(merge_result_json(move merged))?
+    }
+}
+
+fn cmd_abort_branch(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "scope"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let scope = need_flag(a, "scope")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let aborted = abort_branch(branch_id, scope, now)?
+        emit(branch_json(move aborted))?
+    }
+}
+
+fn cmd_rebase_branch(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["branch-id", "branch", "scope"])?
+    let branch_id = need_i64_alias(a, "branch-id", "branch")?
+    let scope = need_flag(a, "scope")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let preview = rebase_branch(branch_id, scope, now)?
+        emit(merge_preview_json(move preview))?
+    }
+}
+
+fn cmd_eval(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, blood_agent_memory.StoreError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["out", "rank"])?
+    let out = need_flag(a, "out")?
+    let rank = flag_or(a, "rank", "baseline")
+    if rank != "baseline" && rank != "relevance" {
+        fail CliError.Usage { message: "rank must be baseline or relevance" }
+    }
+    provide { sql.sqlite.Memory } {
+        init_schema()?
+        let report = blood_agent_memory.eval.run_eval(10, rank == "relevance")?
+        std.sys.write_text(out, std.json.encode(report))?
+    }
+}
+
+fn cmd_status(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["scope"])?
+    let scope = flag_or(a, "scope", "")
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        let info = blood_agent_memory.migrate_schema()?
+        let current = blood_agent_memory.schema_version()?
+        let total = blood_agent_memory.count_memories(scope)?
+        emit(StatusJson {
+            app_version: blood_agent_memory.APP_VERSION,
+            schema_version: current,
+            from_version: info.from_version,
+            migrated: info.migrated,
+            db_path: db_path() ?? "blood-memory.db",
+            scope,
+            count: total,
+        })?
+    }
+}
+
+fn cmd_backup(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["out"])?
+    let out = need_flag(a, "out")?
+    let path = db_path() ?? "blood-memory.db"
+    let copied = try {
+        blood_agent_memory.copy_private_file(path, out)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !copied {
+        fail CliError.NotFound { message: "cannot copy database from $path to $out" }
+    }
+    emit(OkJson { ok: true })?
+}
+
+fn cmd_restore(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, StoreError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["from"])?
+    let source = need_flag(a, "from")?
+    let path = db_path() ?? "blood-memory.db"
+    let copied = try {
+        blood_agent_memory.copy_private_file(source, path)?
+        true
+    } catch {
+        std.sys.IoError { .. } => false,
+    }
+    if !copied {
+        fail CliError.NotFound { message: "cannot restore backup from $source to $path" }
+    }
+    provide { sql.sqlite.Open(path, .{}) } {
+        init_schema()?
+    }
+    emit(OkJson { ok: true })?
+}
+
+fn provider_output(provider: str, input: str) -> str needs { std.sys.Env, std.sys.Process } fails { StoreError } {
+    if provider == "deterministic" {
+        return input.clone()
+    }
+    if provider != "command" {
+        fail StoreError.InvalidProvider { provider: provider.clone() }
+    }
+    let cmd = match std.sys.Env.var("BAM_DISTILL_COMMAND") {
+        .Some(value) => value.trim(),
+        .None => "",
+    }
+    if cmd.is_empty() {
+        fail StoreError.InvalidProvider { provider: "command (set BAM_DISTILL_COMMAND)" }
+    }
+    let process = std.sys.command("/bin/sh")
+    std.sys.arg(mut process, "-c")
+    std.sys.arg(mut process, cmd)
+    let child = match try std.sys.spawn_stdin(process) {
+        .Ok(child) => child,
+        .Err(std.sys.IoError { kind, path }) => {
+            fail StoreError.ProviderFailed { reason: "spawn io $kind at $path" }
+        }
+    }
+    match try child.write_all(std.bytes.of_str(input)) {
+        .Ok(_) => (),
+        .Err(std.sys.IoError { kind, path }) => {
+            child.abort()
+            fail StoreError.ProviderFailed { reason: "stdin io $kind at $path" }
+        }
+    }
+    child.close_stdin()
+    let out = match try child.close() {
+        .Ok(out) => out,
+        .Err(std.sys.IoError { kind, path }) => {
+            fail StoreError.ProviderFailed { reason: "io $kind at $path" }
+        }
+    }
+    match out.status {
+        std.sys.Exit.Code { code } => {
+            if code == 0u8 {
+                out.stdout.clone()
+            } else {
+                fail StoreError.ProviderFailed { reason: out.stderr.trim().clone() }
+            }
+        }
+        _ => fail StoreError.ProviderFailed { reason: out.stderr.trim().clone() },
+    }
+}
+
+fn cmd_ingest(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["scope", "source", "agent", "provider", "content", "retention-days", "distill"])?
+    let scope = need_flag(a, "scope")?
+    let source = need_flag(a, "source")?
+    let agent = need_flag(a, "agent")?
+    let provider = flag_or(a, "provider", "deterministic")
+    if provider != "deterministic" && provider != "command" {
+        fail StoreError.InvalidProvider { provider }
+    }
+    let content = need_flag(a, "content")?
+    let retention_days = try {
+        std.num.parse_i64(flag_or(a, "retention-days", "7"))?
+    } catch {
+        _ => fail CliError.Usage { message: "invalid retention-days" },
+    }
+    let distill = flag_or(a, "distill", "off")
+    if distill != "off" && distill != "on" {
+        fail CliError.Usage { message: "distill must be off or on" }
+    }
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let episode = store_episode(scope, source, agent, provider, content, retention_days, now)?
+        let proposals: Vec<Proposal> = []
+        if distill == "on" {
+            let model_out = provider_output(provider, episode.content)?
+            let rows = distill_episode_text(episode.id, scope, agent, model_out, now)?
+            for row in move rows {
+                proposals.push(row)
+            }
+        }
+        let proposal_jsons: Vec<ProposalJson> = []
+        for item in move proposals {
+            proposal_jsons.push(proposal_json(move item))
+        }
+        emit(IngestJson {
+            episode: episode_json(move episode),
+            provider,
+            proposals: proposal_jsons,
+        })?
+    }
+}
+
+fn cmd_purge(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, [])?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let purged = purge_expired_episodes(now)?
+        emit(PurgeJson { purged })?
+    }
+}
+
+fn cmd_episode(a: CliArgs) -> () needs { std.sys.Host } fails { CliError, sql.Error, std.sys.IoError } {
+    check_flags(a, ["id", "episode-id", "scope"])?
+    let id = need_i64_alias(a, "id", "episode-id")?
+    let scope = need_flag(a, "scope")?
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        match get_episode(id, scope)? {
+            .Some(episode) => emit(episode_json(move episode))?,
+            .None => fail CliError.NotFound { message: "episode not found: id $id" },
+        }
+    }
+}
+
+fn cmd_delete_episode(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["id", "episode-id", "scope"])?
+    let id = need_i64_alias(a, "id", "episode-id")?
+    let scope = need_flag(a, "scope")?
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        delete_episode(id, scope)?
+        emit(OkJson { ok: true })?
+    }
+}
+
+fn cmd_proposals(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["scope", "status", "limit"])?
+    let scope = flag_or(a, "scope", "")
+    let status = flag_or(a, "status", "pending")
+    let limit = optional_u64(a, "limit", 50)?
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let items = list_proposals(scope, status, limit)?
+        let out: Vec<ProposalJson> = []
+        for item in move items {
+            out.push(proposal_json(move item))
+        }
+        emit(ProposalsJson { proposals: out })?
+    }
+}
+
+fn cmd_review_proposal(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError }
+{
+    check_flags(a, ["id", "proposal-id", "scope", "decision"])?
+    let id = need_i64_alias(a, "id", "proposal-id")?
+    let scope = need_flag(a, "scope")?
+    let decision = need_flag(a, "decision")?
+    let now = now_epoch_ms()
+    provide { sql.sqlite.Open(db_path() ?? "blood-memory.db", .{}) } {
+        init_schema()?
+        let reviewed = review_proposal(id, scope, decision, now)?
+        emit(proposal_json(move reviewed))?
+    }
+}
+
+fn cmd_mcp(a: CliArgs) -> u8 needs { std.sys.Host } fails { CliError } {
+    check_flags(a, [])?
+    mcp_server.serve()
+}
+
+fn cmd_serve(a: CliArgs) -> ()
+    needs { std.sys.Host }
+    fails { CliError, std.sys.IoError, http.RouteConflict }
+{
+    check_flags(a, ["port"])?
+    let port_raw = optional_u64(a, "port", 8787)?
+    if port_raw > 65_535 {
+        fail CliError.Usage { message: "port must be between 0 and 65535" }
+    }
+    web.serve(port_raw.to_u16())?
+}
+
+fn dispatch(parsed: CliArgs) -> u8
+    needs { std.sys.Host }
+    fails { CliError, StoreError, sql.Error, std.sys.IoError, http.RouteConflict }
+{
+    if is_db_command(parsed.command) {
+        blood_agent_memory.ensure_private_file(db_path() ?? "blood-memory.db")?
+    }
+    if parsed.command == "init" {
+        cmd_init(parsed)?
+        0
+    } else if parsed.command == "remember" {
+        cmd_remember(parsed)?
+        0
+    } else if parsed.command == "recall" {
+        cmd_recall(parsed)?
+        0
+    } else if parsed.command == "get" {
+        cmd_get(parsed)?
+        0
+    } else if parsed.command == "update" {
+        cmd_update(parsed)?
+        0
+    } else if parsed.command == "forget" {
+        cmd_forget(parsed)?
+        0
+    } else if parsed.command == "relate" {
+        cmd_relate(parsed)?
+        0
+    } else if parsed.command == "relations" {
+        cmd_relations(parsed)?
+        0
+    } else if parsed.command == "unrelate" {
+        cmd_unrelate(parsed)?
+        0
+    } else if parsed.command == "history" {
+        cmd_history(parsed)?
+        0
+    } else if parsed.command == "count" {
+        cmd_count(parsed)?
+        0
+    } else if parsed.command == "branch" {
+        cmd_branch(parsed)?
+        0
+    } else if parsed.command == "branches" {
+        cmd_branches(parsed)?
+        0
+    } else if parsed.command == "branch-remember" {
+        cmd_branch_remember(parsed)?
+        0
+    } else if parsed.command == "branch-update" {
+        cmd_branch_update(parsed)?
+        0
+    } else if parsed.command == "branch-forget" {
+        cmd_branch_forget(parsed)?
+        0
+    } else if parsed.command == "preview-branch" {
+        cmd_preview_branch(parsed)?
+        0
+    } else if parsed.command == "merge-branch" {
+        cmd_merge_branch(parsed)?
+        0
+    } else if parsed.command == "abort-branch" {
+        cmd_abort_branch(parsed)?
+        0
+    } else if parsed.command == "rebase-branch" {
+        cmd_rebase_branch(parsed)?
+        0
+    } else if parsed.command == "eval" {
+        cmd_eval(parsed)?
+        0
+    } else if parsed.command == "status" {
+        cmd_status(parsed)?
+        0
+    } else if parsed.command == "backup" {
+        cmd_backup(parsed)?
+        0
+    } else if parsed.command == "restore" {
+        cmd_restore(parsed)?
+        0
+    } else if parsed.command == "ingest" {
+        cmd_ingest(parsed)?
+        0
+    } else if parsed.command == "purge" {
+        cmd_purge(parsed)?
+        0
+    } else if parsed.command == "episode" {
+        cmd_episode(parsed)?
+        0
+    } else if parsed.command == "delete-episode" {
+        cmd_delete_episode(parsed)?
+        0
+    } else if parsed.command == "proposals" {
+        cmd_proposals(parsed)?
+        0
+    } else if parsed.command == "review-proposal" {
+        cmd_review_proposal(parsed)?
+        0
+    } else if parsed.command == "mcp" {
+        cmd_mcp(parsed)?
+    } else if parsed.command == "serve" {
+        cmd_serve(parsed)?
+        0
+    } else {
+        fail CliError.Usage { message: "unknown command: ${parsed.command}" }
+    }
+}
+
+fn is_db_command(command: str) -> bool {
+    command == "init"
+        || command == "remember"
+        || command == "recall"
+        || command == "get"
+        || command == "update"
+        || command == "forget"
+        || command == "relate"
+        || command == "relations"
+        || command == "unrelate"
+        || command == "history"
+        || command == "count"
+        || command == "branch"
+        || command == "branches"
+        || command == "branch-remember"
+        || command == "branch-update"
+        || command == "branch-forget"
+        || command == "preview-branch"
+        || command == "merge-branch"
+        || command == "abort-branch"
+        || command == "rebase-branch"
+        || command == "eval"
+        || command == "status"
+        || command == "restore"
+        || command == "ingest"
+        || command == "purge"
+        || command == "episode"
+        || command == "delete-episode"
+        || command == "proposals"
+        || command == "review-proposal"
+        || command == "mcp"
+        || command == "serve"
+}
+
+pub fn run_cli(args: [str]) -> u8 needs { std.sys.Host } {
+    try {
+        let parsed = parse_args(args)?
+        dispatch(parsed)?
+    } catch {
+        CliError.Usage { message } => {
+            std.sys.Stdio.eprintln("hamer: $message")
+            std.sys.Stdio.eprintln(usage_text())
+            2
+        }
+        CliError.NotFound { message } => {
+            std.sys.Stdio.eprintln("hamer: $message")
+            1
+        }
+        StoreError.InvalidInput { field } => {
+            std.sys.Stdio.eprintln("hamer: invalid input: $field")
+            1
+        }
+        StoreError.NotFound { id } => {
+            std.sys.Stdio.eprintln("hamer: not found: id $id")
+            1
+        }
+        StoreError.RevisionConflict { id, expected, actual } => {
+            std.sys.Stdio.eprintln(
+                "hamer: revision conflict for id $id: expected $expected, actual $actual",
+            )
+            1
+        }
+        StoreError.ScopeMismatch { id } => {
+            std.sys.Stdio.eprintln("hamer: scope mismatch for id $id")
+            1
+        }
+        StoreError.BranchNotFound { id } => {
+            std.sys.Stdio.eprintln("hamer: branch not found: id $id")
+            1
+        }
+        StoreError.BranchClosed { id } => {
+            std.sys.Stdio.eprintln("hamer: branch closed: id $id")
+            1
+        }
+        StoreError.BranchNameConflict { name } => {
+            std.sys.Stdio.eprintln("hamer: branch name already exists: $name")
+            1
+        }
+        StoreError.BranchHeadConflict { id, expected, actual } => {
+            std.sys.Stdio.eprintln("hamer: branch head conflict for id $id: expected $expected, actual $actual")
+            1
+        }
+        StoreError.TargetHeadConflict { scope, expected, actual } => {
+            std.sys.Stdio.eprintln("hamer: target head conflict for scope $scope: expected $expected, actual $actual")
+            1
+        }
+        StoreError.MergeConflict { id, conflicts } => {
+            std.sys.Stdio.eprintln("hamer: merge conflict for branch $id: $conflicts conflicting changes")
+            1
+        }
+        StoreError.InvalidProvider { provider } => {
+            std.sys.Stdio.eprintln("hamer: invalid provider: $provider")
+            1
+        }
+        StoreError.ProviderFailed { reason } => {
+            std.sys.Stdio.eprintln("hamer: provider failed: $reason")
+            1
+        }
+        StoreError.ProposalNotFound { id } => {
+            std.sys.Stdio.eprintln("hamer: proposal not found: id $id")
+            1
+        }
+        StoreError.ProposalReviewed { id } => {
+            std.sys.Stdio.eprintln("hamer: proposal already reviewed: id $id")
+            1
+        }
+        StoreError.Db => {
+            std.sys.Stdio.eprintln("hamer: database store error")
+            1
+        }
+        http.RouteConflict.Duplicate { .. }
+        | http.RouteConflict.AmbiguousParam { .. }
+        | http.RouteConflict.AmbiguousAffix { .. }
+        | http.RouteConflict.DuplicateRouteId { .. }
+        | http.RouteConflict.InvalidPattern { .. }
+        | http.RouteConflict.BacktrackLimitExceeded { .. } => {
+            std.sys.Stdio.eprintln("hamer: web server route conflict")
+            1
+        }
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("hamer: I/O error ($kind) at $path")
+            1
+        }
+        sql.Error.Connection | sql.Error.Busy | sql.Error.Timeout | sql.Error.UniqueViolation
+        | sql.Error.ForeignKeyViolation | sql.Error.Constraint | sql.Error.Syntax { .. }
+        | sql.Error.NotFound | sql.Error.Decode | sql.Error.Transaction
+        | sql.Error.MigrationMismatch { .. } | sql.Error.Usage | sql.Error.Internal => {
+            std.sys.Stdio.eprintln("hamer: database error")
+            1
+        }
+    }
+}
+
+test "parse_args splits command, flags, and positionals" {
+    let parsed = parse_args(["remember", "--scope", "repo:x", "--title", "Hello", "extra"])?
+    assert parsed.command == "remember"
+    assert parsed.flags.len() == 2
+    assert (flag(parsed, "scope") ?? "") == "repo:x"
+    assert (flag(parsed, "title") ?? "") == "Hello"
+    assert flag(parsed, "missing") is .None
+    assert parsed.positionals.len() == 1
+    assert parsed.positionals[0] == "extra"
+    assert (try parse_args([])) is .Err(CliError.Usage { .. })
+    assert (try parse_args(["get", "--id"])) is .Err(CliError.Usage { .. })
+}
+
+test "optional_bool validates include-global recall flag" {
+    let enabled = parse_args(["recall", "--include-global", "true"])?
+    let enabled_value = optional_bool(enabled, "include-global", false)?
+    assert enabled_value
+    let disabled = parse_args(["recall", "--include-global", "false"])?
+    let disabled_value = optional_bool(disabled, "include-global", true)?
+    assert !disabled_value
+    let omitted = parse_args(["recall"])?
+    let omitted_value = optional_bool(omitted, "include-global", false)?
+    assert !omitted_value
+    assert (try optional_bool(parse_args(["recall", "--include-global", "yes"])?, "include-global", false)) is .Err(CliError.Usage { .. })
+}
+
+test "db_path reads BAM_DB with default fallback" {
+    provide { std.sys.Env.Test } {
+        std.sys.Env.Test.unset("BAM_DB")
+        assert (db_path() ?? "") == "blood-memory.db"
+        std.sys.Env.Test.set("BAM_DB", "/tmp/custom.db")
+        assert (db_path() ?? "") == "/tmp/custom.db"
+        std.sys.Env.Test.set("BAM_DB", "   ")
+        assert (db_path() ?? "") == "blood-memory.db"
+    }
+}
+
+test "now_epoch_ms reads wall clock in milliseconds" {
+    provide { std.sys.Clock.Test } {
+        std.sys.Clock.Test.advance(std.time.millis(1234))
+        assert now_epoch_ms() == 1234
+    }
+}
+
+test "view structs encode expected JSON" {
+    let memory = MemoryJson {
+        id: 7,
+        scope: "repo:x",
+        kind: "fact",
+        title: "T",
+        body: "B",
+        tags: "a,b",
+        agent: "codex",
+        source: "s:1",
+        revision: 2,
+        created_at: 100,
+        updated_at: 200,
+        deleted: false,
+    }
+    assert std.json.encode(memory) == "{\"id\":7,\"scope\":\"repo:x\",\"kind\":\"fact\",\"title\":\"T\",\"body\":\"B\",\"tags\":\"a,b\",\"agent\":\"codex\",\"source\":\"s:1\",\"revision\":2,\"created_at\":100,\"updated_at\":200,\"deleted\":false}"
+    assert std.json.encode(CountJson { count: 3 }) == "{\"count\":3}"
+    assert std.json.encode(OkJson { ok: true }) == "{\"ok\":true}"
+    assert std.json.encode(InitJson { ok: true, db_path: "blood-memory.db" }) == "{\"ok\":true,\"db_path\":\"blood-memory.db\"}"
+    assert std.json.encode(MemoriesJson { memories: [] }) == "{\"memories\":[]}"
+    let relation = RelationJson {
+        id: 1,
+        from_id: 2,
+        to_id: 3,
+        label: "depends_on",
+        scope: "repo:x",
+        agent: "codex",
+        created_at: 50,
+    }
+    assert std.json.encode(relation) == "{\"id\":1,\"from_id\":2,\"to_id\":3,\"label\":\"depends_on\",\"scope\":\"repo:x\",\"agent\":\"codex\",\"created_at\":50}"
+    let revision = RevisionJson {
+        revision: 1,
+        title: "T",
+        body: "B",
+        tags: "",
+        agent: "codex",
+        source: "s",
+        changed_at: 10,
+        action: "create",
+    }
+    assert std.json.encode(revision) == "{\"revision\":1,\"title\":\"T\",\"body\":\"B\",\"tags\":\"\",\"agent\":\"codex\",\"source\":\"s\",\"changed_at\":10,\"action\":\"create\"}"
+}

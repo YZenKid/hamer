@@ -1,0 +1,47 @@
+namespace blood_agent_memory.eval
+
+pub struct LabelledMemory {
+    pub id_key: str,
+    pub scope: str,
+    pub kind: str,
+    pub title: str,
+    pub body: str,
+    pub tags: str,
+    pub agent: str,
+    pub source: str,
+}
+
+pub struct LabelledQuery {
+    pub id: str,
+    pub scope: str,
+    pub query: str,
+    pub relevant: Vec<str>,
+}
+
+pub fn corpus() -> Vec<LabelledMemory> {
+    [
+    LabelledMemory { id_key: "sqlite-wal", scope: "repo:blood", kind: "fact", title: "SQLite WAL mode", body: "BloodDB uses SQLite WAL mode with a busy timeout for local durability", tags: "storage,sqlite", agent: "codex", source: "sqlite-wal" },
+    LabelledMemory { id_key: "loopback-only", scope: "repo:blood", kind: "decision", title: "Bind loopback only", body: "Serve the dashboard on 127.0.0.1 until authentication and TLS are implemented", tags: "security,web", agent: "claude", source: "loopback-only" },
+    LabelledMemory { id_key: "revision-check", scope: "repo:blood", kind: "fact", title: "Revision check on write", body: "Updates and forget require expected_revision to prevent lost updates", tags: "concurrency", agent: "opencode", source: "revision-check" },
+    LabelledMemory { id_key: "graph-scope", scope: "repo:blood", kind: "decision", title: "Graph scope check", body: "Validate node and relation endpoints against the same scope before drawing", tags: "graph,security", agent: "codex", source: "graph-scope" },
+    LabelledMemory { id_key: "foreign-wal", scope: "repo:other", kind: "fact", title: "Foreign WAL note", body: "SQLite WAL mode in another repository scope must not leak into repo:blood", tags: "storage,sqlite", agent: "claude", source: "foreign-wal" },
+    LabelledMemory { id_key: "sqlite-decoy", scope: "repo:blood", kind: "note", title: "SQLite note", body: "A later note mentioning SQLite without WAL details", tags: "storage", agent: "codex", source: "sqlite-decoy" },
+    LabelledMemory { id_key: "mcp-tools", scope: "repo:blood", kind: "note", title: "MCP tools", body: "Codex, Claude Code and OpenCode share the same MCP memory catalog", tags: "mcp,agents", agent: "opencode", source: "mcp-tools" },
+    LabelledMemory { id_key: "secret-redaction", scope: "repo:blood", kind: "decision", title: "Redact secrets before episodes", body: "Strip API keys and private spans before storing ingestion episodes", tags: "privacy,ingestion", agent: "codex", source: "secret-redaction" },
+    LabelledMemory { id_key: "merge-heads", scope: "repo:blood", kind: "fact", title: "Review both heads before merge", body: "Merge requires reviewed branch head and target scope head plus revision checks", tags: "branch,concurrency", agent: "claude", source: "merge-heads" },
+    LabelledMemory { id_key: "dashboard-xss", scope: "repo:blood", kind: "decision", title: "Render memory as text", body: "Dashboard renders untrusted memory text with textContent instead of HTML", tags: "security,web", agent: "codex", source: "dashboard-xss" },
+    LabelledMemory { id_key: "foreign-dashboard", scope: "repo:other", kind: "note", title: "Foreign dashboard note", body: "Loopback dashboard security note in a different scope", tags: "security,web", agent: "codex", source: "foreign-dashboard" },
+    ]
+}
+
+pub fn queries() -> Vec<LabelledQuery> {
+    [
+    LabelledQuery { id: "q-storage", scope: "repo:blood", query: "SQLite WAL", relevant: ["sqlite-wal"] },
+    LabelledQuery { id: "q-sqlite", scope: "repo:blood", query: "SQLite", relevant: ["sqlite-wal"] },
+    LabelledQuery { id: "q-security", scope: "repo:blood", query: "security", relevant: ["loopback-only", "dashboard-xss"] },
+    LabelledQuery { id: "q-merge", scope: "repo:blood", query: "branch head", relevant: ["merge-heads"] },
+    LabelledQuery { id: "q-privacy", scope: "repo:blood", query: "redact secrets", relevant: ["secret-redaction"] },
+    LabelledQuery { id: "q-scope-leak", scope: "repo:blood", query: "Foreign WAL", relevant: [] },
+    LabelledQuery { id: "q-other-scope", scope: "repo:other", query: "WAL", relevant: ["foreign-wal"] },
+    ]
+}

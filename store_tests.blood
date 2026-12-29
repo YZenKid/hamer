@@ -1,0 +1,405 @@
+namespace blood_agent_memory
+
+struct TestStoreErr { message: str }
+
+fn expect_store_error<T>(r: Result<T, TestStoreErr>, want: str) -> () {
+    match r {
+        .Err(e) => assert e.message == want,
+        .Ok(_) => assert want == "ok",
+    }
+}
+
+fn try_remember(
+    scope: str, kind: str, title: str, body: str, tags: str, agent: str, source: str, now: i64,
+) -> Result<Memory, TestStoreErr> needs { sql.Db } {
+    try {
+        .Ok(remember(scope, kind, title, body, tags, agent, source, now)?)
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+fn try_update(
+    id: i64, scope: str, expected_revision: i64, title: str, body: str, tags: str, agent: str, source: str, now: i64,
+) -> Result<Memory, TestStoreErr> needs { sql.Db } {
+    try {
+        .Ok(update_memory(id, scope, expected_revision, title, body, tags, agent, source, now)?)
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+fn try_forget(id: i64, scope: str, expected_revision: i64, now: i64) -> Result<(), TestStoreErr> needs { sql.Db } {
+    try {
+        forget_memory(id, scope, expected_revision, now)?
+        .Ok(())
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+fn try_recall(scope: str, query: str, kind: str, agent: str, limit: u64) -> Result<Vec<Memory>, TestStoreErr> needs { sql.Db } {
+    try {
+        .Ok(recall(scope, query, kind, agent, limit)?)
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+fn try_relate(from_id: i64, to_id: i64, label: str, scope: str, agent: str, now: i64) -> Result<Relation, TestStoreErr> needs { sql.Db } {
+    try {
+        .Ok(relate(from_id, to_id, label, scope, agent, now)?)
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+fn try_unrelate(relation_id: i64, scope: str) -> Result<(), TestStoreErr> needs { sql.Db } {
+    try {
+        unrelate(relation_id, scope)?
+        .Ok(())
+    } catch {
+        StoreError.InvalidInput { field } => .Err(TestStoreErr { message: "invalid:$field" })
+        StoreError.NotFound { .. } => .Err(TestStoreErr { message: "not_found" })
+        StoreError.RevisionConflict { .. } => .Err(TestStoreErr { message: "conflict" })
+        StoreError.ScopeMismatch { .. } => .Err(TestStoreErr { message: "scope_mismatch" })
+        StoreError.Db => .Err(TestStoreErr { message: "db" })
+        _ => .Err(TestStoreErr { message: "sql" })
+    }
+}
+
+
+
+test "remember recall update forget survive reopen" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-store")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        let created_id = 0i64
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let created = remember("repo:thebloods", "fact", "DB engine", "SQLite in WAL mode", "db,storage", "codex", "session:1", 100)?
+            created_id = created.id
+            assert created.revision == 1
+            assert created.scope == "repo:thebloods"
+            let hit = recall("repo:thebloods", "WAL", "", "", 20)?
+            assert hit.len() == 1
+            assert hit[0].id == created_id
+            let hidden = recall("repo:other", "", "", "", 20)?
+            assert hidden.len() == 0
+            assert count_memories("repo:thebloods")? == 1
+            let updated = update_memory(created_id, "repo:thebloods", 1, "DB engine", "SQLite WAL + busy timeout", "db", "claude", "session:2", 200)?
+            assert updated.revision == 2
+            assert updated.agent == "claude"
+            let hist = history(created_id, "repo:thebloods")?
+            assert hist.len() == 2
+            assert hist[0].action == "update"
+            assert hist[1].action == "create"
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let found = get_memory(created_id, "repo:thebloods")?
+            assert found is .Some(m) && m.body == "SQLite WAL + busy timeout" && m.revision == 2
+            expect_store_error(try_update(created_id, "repo:thebloods", 1, "X", "Y", "", "opencode", "s:3", 300), "conflict")
+            expect_store_error(try_update(created_id, "repo:other", 2, "X", "Y", "", "opencode", "s:3", 300), "scope_mismatch")
+            let forgot = try_forget(created_id, "repo:thebloods", 2, 400)
+            assert forgot.is_ok()
+            assert count_memories("repo:thebloods")? == 0
+            assert recall("repo:thebloods", "", "", "", 20)?.len() == 0
+            let hist = history(created_id, "repo:thebloods")?
+            assert hist.len() == 3
+            assert hist[0].action == "forget"
+        }
+    }
+}
+
+test "input validation and write failure recovery" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-invalid")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            expect_store_error(try_remember("", "fact", "T", "B", "", "agent", "src", 1), "invalid:scope")
+            expect_store_error(try_remember("global", "fact", "   ", "B", "", "agent", "src", 1), "invalid:title")
+            expect_store_error(try_remember("bad scope?x", "fact", "T", "B", "", "agent", "src", 1), "invalid:scope")
+            expect_store_error(try_recall("global", "", "", "", 0), "invalid:limit")
+            expect_store_error(try_forget(999, "global", 1, 1), "not_found")
+            let ok = remember("global", "fact", "Still works", "after failures", "", "agent", "src", 2)?
+            assert ok.id > 0
+        }
+    }
+}
+
+test "include global recall unions active scope with global only" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-global-recall")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let global_mem = remember("global", "fact", "Shared WAL", "WAL global", "", "codex", "s:g", 10)?
+            let repo_fact = remember("repo:a", "fact", "Project WAL", "WAL project", "", "codex", "s:a1", 20)?
+            let repo_decision = remember("repo:a", "decision", "Project decision", "WAL decision", "", "claude", "s:a2", 30)?
+            let foreign = remember("repo:b", "fact", "Other WAL", "WAL other", "", "codex", "s:b", 40)?
+
+            let strict = recall("repo:a", "WAL", "", "", 20)?
+            assert strict.len() == 2
+
+            let combined = recall_with_global("repo:a", "WAL", "", "", 20, true)?
+            assert combined.len() == 3
+            let saw_global = false
+            let saw_repo_fact = false
+            let saw_repo_decision = false
+            for item in combined {
+                assert item.id != foreign.id
+                if item.id == global_mem.id {
+                    saw_global = true
+                } else if item.id == repo_fact.id {
+                    saw_repo_fact = true
+                } else if item.id == repo_decision.id {
+                    saw_repo_decision = true
+                }
+            }
+            assert saw_global && saw_repo_fact && saw_repo_decision
+
+            assert recall_with_global("repo:a", "WAL", "", "codex", 20, true)?.len() == 2
+            assert recall_with_global("repo:a", "WAL", "decision", "", 20, true)?.len() == 1
+
+            let limited = recall_with_global("repo:a", "", "", "", 2, true)?
+            assert limited.len() == 2
+            assert limited[0].id == repo_decision.id
+            assert limited[1].id == repo_fact.id
+
+            let ranked = recall_ranked_with_global("repo:a", "", "", "", 20, true, true)?
+            assert ranked.len() == 3
+            assert ranked[0].id == repo_fact.id
+            assert ranked[1].id == global_mem.id
+            assert ranked[2].id == repo_decision.id
+
+            let global_only = recall_with_global("global", "", "", "", 20, true)?
+            assert global_only.len() == 1
+            assert global_only[0].id == global_mem.id
+            assert recall_with_global("", "", "", "", 20, true)?.len() == 4
+        }
+    }
+}
+
+test "relations scope isolation and deletion" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-rel")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let first = remember("repo:a", "fact", "Alpha", "first", "", "codex", "s:1", 10)?
+            let second = remember("repo:a", "fact", "Beta", "second", "", "claude", "s:1", 11)?
+            let foreign = remember("repo:b", "fact", "Gamma", "third", "", "codex", "s:1", 12)?
+            let rel = relate(first.id, second.id, "depends_on", "repo:a", "codex", 20)?
+            assert rel.label == "depends_on"
+            assert list_relations("repo:a", 50)?.len() == 1
+            assert list_relations("repo:b", 50)?.len() == 0
+            expect_store_error(try_relate(first.id, foreign.id, "depends_on", "repo:a", "codex", 21), "scope_mismatch")
+            expect_store_error(try_unrelate(rel.id, "repo:b"), "not_found")
+            expect_store_error(try_unrelate(rel.id, "repo:a"), "ok")
+            assert list_relations("repo:a", 50)?.len() == 0
+            let _ = relate(first.id, second.id, "depends_on", "repo:a", "codex", 22)?
+            forget_memory(second.id, "repo:a", 1, 23)?
+            assert list_relations("repo:a", 50)?.len() == 0
+        }
+    }
+}
+
+test "branch isolation preview conflict head guard and merge" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-branch")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            assert schema_version()? == SCHEMA_VERSION
+            let base = remember("repo:a", "fact", "Base", "v1", "", "codex", "s:1", 10)?
+            let branch = create_branch("repo:a", "feature", "claude", 11)?
+            assert branch.head == 0
+            let staged = branch_remember(branch.id, "repo:a", "fact", "New", "branch only", "", "claude", "s:2", 12)?
+            assert staged.branch_head == 1
+            assert staged.change.memory_id < 0
+            assert recall("repo:a", "branch only", "", "", 20)?.len() == 0
+            let _ = branch_update(branch.id, "repo:a", base.id, 1, "fact", "Base", "v2 branch", "", "claude", "s:3", 13)?
+            let preview = preview_branch(branch.id, "repo:a")?
+            assert preview.ready
+            assert preview.conflicts == 0
+            assert preview.branch_head == 2
+            assert preview.target_head == 1
+            assert preview.changes.len() == 2
+            let stale_merge: Result<i64, i64> = try {
+                merge_branch(branch.id, "repo:a", 2, 0, 14)?
+                Result.Ok(0)
+            } catch {
+                StoreError.TargetHeadConflict { expected, actual } => Result.Err(expected + actual),
+                _ => Result.Err(99),
+            }
+            assert stale_merge.is_err()
+            let merged = merge_branch(branch.id, "repo:a", 2, 1, 15)?
+            assert merged.applied == 2
+            assert merged.created == 1
+            assert merged.updated == 1
+            assert merged.target_head == 3
+            assert merged.mappings.len() == 2
+            let created_id = merged.mappings[0].memory_id
+            assert created_id > 0
+            let created_row = get_memory(created_id, "repo:a")? ?? fail TestStoreErr { message: "missing" }
+            let updated_row = get_memory(base.id, "repo:a")? ?? fail TestStoreErr { message: "missing" }
+            assert created_row.body == "branch only"
+            assert updated_row.body == "v2 branch"
+            assert updated_row.revision == 2
+            let preview_closed: Result<bool, bool> = try {
+                preview_branch(branch.id, "repo:a")?
+                Result.Ok(true)
+            } catch {
+                StoreError.BranchClosed { .. } => Result.Ok(false),
+                _ => Result.Err(false),
+            }
+            assert preview_closed == .Ok(false)
+        }
+    }
+}
+
+test "branch conflict does not overwrite and recovery via abort or rebase" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-conflict")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let base = remember("repo:a", "fact", "Base", "v1", "", "codex", "s:1", 10)?
+            let branch = create_branch("repo:a", "writer-b", "claude", 11)?
+            let _ = branch_update(branch.id, "repo:a", base.id, 1, "fact", "Base", "writer-b", "", "claude", "s:2", 12)?
+            let first = preview_branch(branch.id, "repo:a")?
+            assert first.ready
+            let _ = update_memory(base.id, "repo:a", 1, "Base", "writer-a", "", "codex", "s:3", 13)?
+            let second = preview_branch(branch.id, "repo:a")?
+            assert !second.ready
+            assert second.conflicts == 1
+            assert second.changes[0].conflict == "stale_base_revision"
+            let conflict: Result<i64, i64> = try {
+                merge_branch(branch.id, "repo:a", first.branch_head, first.target_head, 14)?
+                Result.Ok(0)
+            } catch {
+                StoreError.TargetHeadConflict { .. } => Result.Err(1),
+                StoreError.MergeConflict { .. } => Result.Err(2),
+                _ => Result.Err(99),
+            }
+            assert conflict.is_err()
+            let writer_a_row = get_memory(base.id, "repo:a")? ?? fail TestStoreErr { message: "missing" }
+            assert writer_a_row.body == "writer-a"
+            let rebase = rebase_branch(branch.id, "repo:a", 15)?
+            assert rebase.ready
+            assert rebase.branch_head == 2
+            let merged = merge_branch(branch.id, "repo:a", rebase.branch_head, rebase.target_head, 16)?
+            assert merged.updated == 1
+            let writer_b_row = get_memory(base.id, "repo:a")? ?? fail TestStoreErr { message: "missing" }
+            assert writer_b_row.body == "writer-b"
+            let other = create_branch("repo:a", "discarded", "opencode", 17)?
+            let _ = branch_remember(other.id, "repo:a", "fact", "Temp", "discarded", "", "opencode", "s:4", 18)?
+            let aborted = abort_branch(other.id, "repo:a", 19)?
+            assert aborted.merged_at > 0
+            assert count_memories("repo:a")? == 1
+        }
+    }
+}
+
+test "branch write survives reopen" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-reopen")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = std.path.join(std.r#test.TempDir.path(tmp), "store.db")
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            let branch = create_branch("repo:a", "persist", "codex", 10)?
+            let _ = branch_remember(branch.id, "repo:a", "fact", "Persisted", "still here", "", "codex", "s:1", 11)?
+        }
+        provide { sql.sqlite.Open(path, .{}) } {
+            init_schema()?
+            assert (list_branches("repo:a")?).len() == 1
+            let preview = preview_branch(1, "repo:a")?
+            assert preview.ready
+            assert preview.changes.len() == 1
+            assert preview.changes[0].after_title == "Persisted"
+            let merged = merge_branch(1, "repo:a", preview.branch_head, preview.target_head, 12)?
+            assert merged.created == 1
+            assert count_memories("repo:a")? == 1
+        }
+    }
+}
+
+test "private file helpers create owner-only database and backup files" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("bam-permissions")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let root = std.r#test.TempDir.path(tmp)
+        let db = std.path.join(root, "private.db")
+        let db_fd = std.sys.Fs.open_mode_os(
+            std.path.OsPath.from_str(db),
+            std.sys.OpenHow.ReadWriteCreateTrunc,
+            420u32,
+        )?
+        std.sys.Fs.close_quiet(move db_fd)
+        ensure_private_file(db)?
+        let db_stat = std.sys.Fs.stat(db)?
+        assert (db_stat.mode & 511u16) == 384u16
+
+        let source = std.path.join(root, "source.db")
+        let backup = std.path.join(root, "backup.db")
+        let backup_fd = std.sys.Fs.open_mode_os(
+            std.path.OsPath.from_str(backup),
+            std.sys.OpenHow.ReadWriteCreateTrunc,
+            420u32,
+        )?
+        std.sys.Fs.close_quiet(move backup_fd)
+        let fd = std.sys.Fs.open_mode_os(
+            std.path.OsPath.from_str(source),
+            std.sys.OpenHow.ReadWriteCreateTrunc,
+            420u32,
+        )?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, std.bytes.of_str("backup payload").view_of())?
+        copy_private_file(source, backup)?
+        let backup_stat = std.sys.Fs.stat(backup)?
+        assert (backup_stat.mode & 511u16) == 384u16
+        assert std.sys.Fs.read_text(backup)? == "backup payload"
+
+        let same_path_ok: bool = try {
+            copy_private_file(backup, backup)?
+            true
+        } catch {
+            _ => false,
+        }
+        assert !same_path_ok
+    }
+}

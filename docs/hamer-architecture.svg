@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="720" viewBox="0 0 1200 720" role="img" aria-labelledby="title description">
+  <title id="title">Hamer Harness Memory architecture</title>
+  <desc id="description">Codex, Claude Code, and OpenCode connect through automatic recall hooks and MCP to scoped SQLite memory, which is inspected with the local Hamer dashboard.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111827"/>
+      <stop offset="1" stop-color="#0b1020"/>
+    </linearGradient>
+    <linearGradient id="hamer" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb7185"/>
+      <stop offset="1" stop-color="#e11d48"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#020617" flood-opacity=".34"/>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#94a3b8"/>
+    </marker>
+    <style>
+      text { font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+      .eyebrow { fill: #fb7185; font-size: 13px; font-weight: 700; letter-spacing: 2.6px; }
+      .title { fill: #f8fafc; font-size: 38px; font-weight: 760; letter-spacing: -1.4px; }
+      .subtitle { fill: #a8b4c8; font-size: 16px; }
+      .card { fill: #151e2d; stroke: #2a384d; stroke-width: 1.5; }
+      .agent { fill: #192334; stroke: #34445b; stroke-width: 1.5; }
+      .agent-label { fill: #f1f5f9; font-size: 17px; font-weight: 680; }
+      .agent-note { fill: #9baac0; font-size: 12px; }
+      .section { fill: #f8fafc; font-size: 21px; font-weight: 720; }
+      .body { fill: #cbd5e1; font-size: 14px; }
+      .small { fill: #9baac0; font-size: 12px; }
+      .mono { fill: #e2e8f0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+      .chip { fill: #202c3f; stroke: #3a4b64; }
+      .line { fill: none; stroke: #8798b1; stroke-width: 2; marker-end: url(#arrow); }
+      .line-dashed { fill: none; stroke: #65758e; stroke-width: 2; stroke-dasharray: 7 7; marker-end: url(#arrow); }
+      .number { fill: #fff1f2; font-size: 12px; font-weight: 800; text-anchor: middle; }
+    </style>
+  </defs>
+  <rect width="1200" height="720" rx="28" fill="url(#background)"/>
+  <circle cx="1064" cy="114" r="154" fill="#e11d48" opacity=".055"/>
+  <circle cx="130" cy="640" r="190" fill="#3b82f6" opacity=".035"/>
+
+  <text x="64" y="62" class="eyebrow">SELF-HOSTED AGENT MEMORY</text>
+  <text x="64" y="112" class="title">One memory. Every coding agent.</text>
+  <text x="64" y="143" class="subtitle">Hamer (Harness Memory) keeps useful context shared, scoped, and inspectable.</text>
+
+  <text x="64" y="197" class="eyebrow">AGENT HOSTS</text>
+  <g filter="url(#shadow)">
+    <rect x="64" y="218" width="194" height="82" rx="16" class="agent"/>
+    <rect x="276" y="218" width="194" height="82" rx="16" class="agent"/>
+    <rect x="488" y="218" width="194" height="82" rx="16" class="agent"/>
+  </g>
+  <g>
+    <circle cx="91" cy="258" r="13" fill="#10a37f"/><text x="91" y="262" class="number">C</text>
+    <text x="115" y="254" class="agent-label">Codex</text><text x="115" y="276" class="agent-note">UserPromptSubmit hook</text>
+    <circle cx="303" cy="258" r="13" fill="#d97757"/><text x="303" y="262" class="number">C</text>
+    <text x="327" y="254" class="agent-label">Claude Code</text><text x="327" y="276" class="agent-note">UserPromptSubmit hook</text>
+    <circle cx="515" cy="258" r="13" fill="#a78bfa"/><text x="515" y="262" class="number">O</text>
+    <text x="539" y="254" class="agent-label">OpenCode</text><text x="539" y="276" class="agent-note">V2 prompt plugin</text>
+  </g>
+
+  <path d="M161 300v45h155" class="line"/>
+  <path d="M373 300v45" class="line"/>
+  <path d="M585 300v45H430" class="line"/>
+  <rect x="247" y="326" width="260" height="38" rx="19" class="chip"/>
+  <text x="377" y="350" text-anchor="middle" class="small">automatic recall · read-only · fail-open</text>
+
+  <g filter="url(#shadow)">
+    <rect x="64" y="391" width="618" height="250" rx="20" class="card"/>
+    <rect x="720" y="218" width="416" height="423" rx="20" class="card"/>
+  </g>
+  <text x="92" y="430" class="eyebrow">RETRIEVAL PIPELINE</text>
+  <text x="92" y="466" class="section">Relevant context, not the whole database</text>
+
+  <g>
+    <rect x="92" y="490" width="142" height="100" rx="13" fill="#1c293b" stroke="#34445b"/>
+    <circle cx="112" cy="511" r="12" fill="#e11d48"/><text x="112" y="515" class="number">1</text>
+    <text x="108" y="543" class="agent-label" font-size="14">Resolve scope</text>
+    <text x="108" y="565" class="small">project + optional</text><text x="108" y="581" class="small">global memories</text>
+
+    <path d="M237 540h29" class="line"/>
+    <rect x="272" y="490" width="166" height="100" rx="13" fill="#1c293b" stroke="#34445b"/>
+    <circle cx="292" cy="511" r="12" fill="#e11d48"/><text x="292" y="515" class="number">2</text>
+    <text x="288" y="543" class="agent-label" font-size="14">Rank locally</text>
+    <text x="288" y="565" class="small">SQLite · cached ·</text><text x="288" y="581" class="small">no embeddings / LLM</text>
+
+    <path d="M441 540h29" class="line"/>
+    <rect x="476" y="490" width="174" height="100" rx="13" fill="#1c293b" stroke="#34445b"/>
+    <circle cx="496" cy="511" r="12" fill="#e11d48"/><text x="496" y="515" class="number">3</text>
+    <text x="492" y="543" class="agent-label" font-size="14">Bound context</text>
+    <text x="492" y="565" class="small">up to 4 memories ·</text><text x="492" y="581" class="small">1,200 characters</text>
+  </g>
+  <rect x="92" y="606" width="558" height="1" fill="#2a384d"/>
+  <text x="92" y="627" class="small">Scope guard keeps memories from other projects out of the prompt.</text>
+
+  <text x="750" y="258" class="eyebrow">SHARED LOCAL STORE</text>
+  <text x="750" y="294" class="section">Hamer</text>
+  <text x="750" y="317" class="subtitle" font-size="14">Harness Memory</text>
+
+  <g>
+    <rect x="750" y="344" width="356" height="66" rx="12" fill="#101827" stroke="#324258"/>
+    <rect x="768" y="361" width="34" height="32" rx="8" fill="url(#hamer)"/>
+    <path d="M778 378h14M785 368v20" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+    <text x="818" y="370" class="agent-label" font-size="14">SQLite · WAL</text>
+    <text x="818" y="391" class="small">One database shared by all three hosts</text>
+
+    <rect x="750" y="425" width="171" height="60" rx="11" class="chip"/>
+    <text x="766" y="450" class="mono">repo:project</text><text x="766" y="470" class="small">isolated project memory</text>
+    <rect x="935" y="425" width="171" height="60" rx="11" class="chip"/>
+    <text x="951" y="450" class="mono">global</text><text x="951" y="470" class="small">opt-in shared memory</text>
+  </g>
+  <path d="M928 501v38" class="line-dashed"/>
+  <rect x="750" y="548" width="356" height="64" rx="12" fill="#211b2a" stroke="#6d3046"/>
+  <text x="770" y="574" class="agent-label" font-size="14">MCP + web dashboard</text>
+  <text x="770" y="595" class="small">inspect · review · graph · manage branches</text>
+  <path d="M684 614h32" class="line"/>
+
+  <text x="64" y="684" class="small">Self-hosted by default · loopback dashboard · no transcript capture</text>
+</svg>

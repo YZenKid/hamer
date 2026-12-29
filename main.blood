@@ -1,0 +1,5 @@
+namespace blood_agent_memory
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    run_cli(std.os.args())
+}

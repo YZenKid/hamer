@@ -1,0 +1,1423 @@
+namespace blood_agent_memory.ui
+
+pub fn dashboard_html() -> str {
+    try {
+        let page: html.Html = html.strict"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Hamer — Harness Memory</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0e14;
+  --panel: #141923;
+  --panel-2: #101521;
+  --line: #263042;
+  --line-strong: #3d5172;
+  --text: #e6edf7;
+  --muted: #9aa7bd;
+  --accent: #ff5c6c;
+  --accent-soft: rgba(255, 92, 108, 0.16);
+  --focus: #ffd166;
+  --link: #8ab4ff;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  min-height: 100vh;
+}
+[hidden] { display: none !important; }
+a { color: var(--link); }
+button, input, select { font: inherit; }
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--focus);
+  color: #111;
+  padding: 8px 12px;
+  border-radius: 0 0 8px 0;
+  font-weight: 600;
+}
+.skip-link:focus { left: 0; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 24px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(16, 21, 33, 0.96);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  backdrop-filter: blur(8px);
+}
+.brand { display: flex; align-items: center; gap: 12px; margin-right: auto; min-width: 0; }
+.brand-mark {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+  flex: none;
+}
+h1 { font-size: 18px; margin: 0; letter-spacing: 0.01em; }
+.subtitle { margin: 0; color: var(--muted); font-size: 12px; }
+.summary {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  min-width: 0;
+}
+.summary-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+}
+#summary-count { font-size: 18px; font-variant-numeric: tabular-nums; }
+#summary-scope {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.btn {
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid #2c3950;
+  background: #1b2333;
+  color: var(--text);
+  padding: 8px 12px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn:hover { background: #23304a; border-color: var(--line-strong); }
+.btn.primary { background: #d93c52; border-color: #f26b7f; color: #fff; }
+.btn.primary:hover { background: #ee5268; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+.btn:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible,
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+main {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 18px 24px 48px;
+  display: grid;
+  gap: 14px;
+}
+.filters {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+#filter-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.field { display: grid; gap: 4px; min-width: 150px; flex: 0 1 190px; }
+.field.grow { flex: 1 1 260px; }
+.field > span { font-size: 12px; color: var(--muted); }
+.field input,
+.inline-field select {
+  width: 100%;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.field input::placeholder { color: #6e7c93; }
+.field input:hover, .inline-field select:hover { border-color: var(--line-strong); }
+.actions { display: flex; gap: 8px; align-items: center; padding-bottom: 1px; }
+.tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.tab {
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 9px 14px;
+  cursor: pointer;
+  border-radius: 8px 8px 0 0;
+}
+.tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+.tab[aria-selected="true"] { color: #fff; border-bottom-color: var(--accent); }
+.panel { min-width: 0; }
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 16px;
+  min-width: 0;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.card-head h2 { font-size: 15px; margin: 0; letter-spacing: 0.02em; }
+.muted { color: var(--muted); font-size: 13px; }
+.memory-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.memory-item {
+  width: 100%;
+  text-align: left;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  color: inherit;
+  cursor: pointer;
+  display: grid;
+  gap: 6px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.memory-item:hover { border-color: var(--line-strong); background: #131a29; }
+.memory-item.selected,
+.memory-item[aria-current="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+  background: #171d2c;
+}
+.review-item {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 11px 12px;
+  display: grid;
+  gap: 6px;
+}
+.review-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.review-actions { display: flex; gap: 8px; align-items: center; }
+.branch-preview { display: grid; gap: 6px; margin-top: 4px; }
+.diff-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.diff-entry { border-top: 1px solid var(--line); padding-top: 6px; font-size: 12px; overflow-wrap: anywhere; }
+.diff-entry:first-child { border-top: none; padding-top: 0; }
+.item-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.item-title { font-weight: 600; overflow-wrap: anywhere; }
+.badge {
+  display: inline-block;
+  flex: none;
+  font-size: 11px;
+  line-height: 1.4;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #1f2a3d;
+  border: 1px solid #31425f;
+  color: #b9c8e2;
+}
+.item-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+.scope-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #1b2231;
+  border: 1px solid var(--line);
+  color: #c3d2ea;
+}
+.item-excerpt { margin: 0; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.detail-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.detail-title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.memory-body {
+  margin: 12px 0;
+  padding: 12px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color: #d8e4f5;
+}
+.provenance {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.provenance dt { color: var(--muted); }
+.provenance dd { margin: 0; overflow-wrap: anywhere; }
+.history-wrap { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.history-wrap h3 { font-size: 14px; margin: 0 0 8px; }
+.table-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.history-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.history-table th,
+.history-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+.history-table th { background: #182030; color: #b9c8e2; font-weight: 600; white-space: nowrap; }
+.history-table tr:last-child td { border-bottom: none; }
+.history-table td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.history-table td.nowrap { white-space: nowrap; }
+.history-table td.wrap { overflow-wrap: anywhere; min-width: 120px; }
+.state {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 0;
+  color: var(--muted);
+  font-size: 14px;
+  min-height: 28px;
+}
+.state:empty { display: none; }
+.state.error { color: #ffa3ae; }
+.state.loading::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border: 2px solid #44557a;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.notice {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid #5b4b1f;
+  border-radius: 8px;
+  background: rgba(255, 209, 102, 0.08);
+  color: #f4da9a;
+  font-size: 13px;
+}
+.notice:empty { display: none; }
+.inline-field { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.inline-field select { width: auto; padding: 4px 8px; }
+.graph-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(230px, 0.8fr);
+  gap: 14px;
+  align-items: start;
+}
+.graph-canvas {
+  background: #0d121c;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  overflow: hidden;
+}
+#graph-svg { width: 100%; height: auto; display: block; min-height: 300px; }
+.graph-edge { stroke: #44557a; stroke-width: 1.6; }
+.graph-arrow { fill: #7b8db2; }
+.graph-edge-label {
+  fill: var(--muted);
+  font-size: 11px;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #0d121c;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+.graph-node { cursor: pointer; }
+.node-circle { stroke-width: 2; }
+.tone-0 { fill: #2a3550; stroke: #7aa2ff; }
+.tone-1 { fill: #332738; stroke: #e78bd8; }
+.tone-2 { fill: #253a39; stroke: #69d3c5; }
+.tone-3 { fill: #3a3323; stroke: #f0c36a; }
+.tone-4 { fill: #3b2a2e; stroke: #ff7d8c; }
+.tone-5 { fill: #2b3345; stroke: #a8b8ff; }
+.graph-node:hover .node-circle,
+.graph-node:focus-visible .node-circle { stroke: var(--focus); stroke-width: 3; }
+.graph-node-label { fill: var(--text); font-size: 11px; text-anchor: middle; pointer-events: none; }
+.graph-fallback h3 { font-size: 13px; margin: 10px 0 6px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.graph-fallback ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
+.graph-fallback li { overflow-wrap: anywhere; }
+.fallback-link { display: inline; text-decoration: underline; text-underline-offset: 2px; }
+.fallback-meta { display: block; color: var(--muted); font-size: 12px; }
+.edge-from, .edge-to { color: var(--text); }
+.edge-arrow { color: var(--muted); }
+.edge-label { color: var(--link); }
+@media (max-width: 900px) {
+  .workspace { grid-template-columns: 1fr; }
+  .graph-layout { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .topbar { padding: 12px 14px; }
+  main { padding: 12px 14px 36px; }
+  .field { flex: 1 1 100%; }
+  .actions { width: 100%; }
+  .actions .btn { flex: 1; }
+  .provenance { grid-template-columns: 1fr; gap: 2px; }
+  .provenance dd { margin-bottom: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .state.loading::before { animation: none; }
+  .btn, .memory-item { transition: none; }
+}
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true"></span>
+    <div>
+      <h1>Hamer</h1>
+      <p class="subtitle">Shared memory dashboard</p>
+    </div>
+  </div>
+  <div class="summary" role="status" aria-live="polite">
+    <span class="summary-label">Memories</span>
+    <strong id="summary-count">...</strong>
+    <span id="summary-scope" class="muted"></span>
+  </div>
+  <button id="refresh-btn" class="btn" type="button">Refresh</button>
+</header>
+
+<main id="main">
+  <noscript class="notice">This dashboard requires JavaScript to load memories.</noscript>
+
+  <section class="filters" aria-labelledby="filters-title">
+    <h2 id="filters-title" class="sr-only">Filters</h2>
+    <form id="filter-form" role="search">
+      <label class="field grow">
+        <span>Search</span>
+        <input id="q-input" type="search" placeholder="Search title, body or tags" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>Scope</span>
+        <input id="scope-input" type="text" placeholder="all scopes" autocomplete="off" list="scope-list">
+        <datalist id="scope-list"></datalist>
+      </label>
+      <label class="field">
+        <span>Kind</span>
+        <input id="kind-input" type="text" placeholder="all kinds" autocomplete="off" list="kind-list">
+        <datalist id="kind-list"></datalist>
+      </label>
+      <label class="field">
+        <span>Agent</span>
+        <input id="agent-input" type="text" placeholder="any agent" autocomplete="off" list="agent-list">
+        <datalist id="agent-list"></datalist>
+      </label>
+      <div class="actions">
+        <button type="submit" class="btn primary">Apply</button>
+        <button type="button" id="reset-btn" class="btn">Reset</button>
+      </div>
+    </form>
+  </section>
+
+  <div id="view-tabs" class="tabs" role="tablist" aria-label="Views">
+    <button id="tab-memories" role="tab" aria-selected="true" aria-controls="memories-panel" tabindex="0" type="button" class="tab">Memories</button>
+    <button id="tab-graph" role="tab" aria-selected="false" aria-controls="graph-panel" tabindex="-1" type="button" class="tab">Graph</button>
+    <button id="tab-review" role="tab" aria-selected="false" aria-controls="review-panel" tabindex="-1" type="button" class="tab">Review</button>
+  </div>
+
+  <section id="memories-panel" role="tabpanel" aria-labelledby="tab-memories" class="panel">
+    <div class="workspace">
+      <section class="card list-card" aria-labelledby="list-title">
+        <div class="card-head">
+          <h2 id="list-title">Memories</h2>
+          <span id="list-count" class="muted"></span>
+        </div>
+        <div id="list-status" class="state" role="status" aria-live="polite"></div>
+        <ul id="memory-list" class="memory-list" aria-label="Memory results" aria-busy="false"></ul>
+      </section>
+
+      <section id="detail-panel" class="card detail-card" aria-labelledby="detail-title" aria-live="polite">
+        <div class="card-head">
+          <h2 id="detail-title">Detail</h2>
+        </div>
+        <div id="detail-status" class="state" role="status">
+          <span class="state-text">Select a memory to view its details and history.</span>
+        </div>
+        <article id="detail-body" class="detail" hidden></article>
+        <div id="history-wrap" class="history-wrap" hidden>
+          <h3>History</h3>
+          <div id="history-status" class="state" role="status" aria-live="polite"></div>
+          <div class="table-scroll">
+            <table class="history-table">
+              <caption class="sr-only">Revision history</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Rev</th>
+                  <th scope="col">Action</th>
+                  <th scope="col">Title</th>
+                  <th scope="col">Agent</th>
+                  <th scope="col">Source</th>
+                  <th scope="col">Changed</th>
+                </tr>
+              </thead>
+              <tbody id="history-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="graph-panel" role="tabpanel" aria-labelledby="tab-graph" class="panel" hidden>
+    <section class="card graph-card" aria-labelledby="graph-title">
+      <div class="card-head">
+        <h2 id="graph-title">Relationship graph</h2>
+        <label class="inline-field">
+          <span>Limit</span>
+          <select id="graph-limit">
+            <option value="100">100</option>
+            <option value="250">250</option>
+            <option value="500">500</option>
+          </select>
+        </label>
+      </div>
+      <div id="graph-status" class="state" role="status" aria-live="polite"></div>
+      <p id="graph-truncated" class="notice" role="status" hidden></p>
+      <div class="graph-layout">
+        <div class="graph-canvas">
+          <svg id="graph-svg" viewBox="0 0 860 520" role="img" aria-label="Memory relationship graph" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+        <div class="graph-fallback">
+          <h3>Nodes</h3>
+          <ul id="graph-node-list" aria-label="Graph nodes" aria-busy="false"></ul>
+          <h3>Edges</h3>
+          <ul id="graph-edge-list" aria-label="Graph edges"></ul>
+        </div>
+      </div>
+    </section>
+  </section>
+  <section id="review-panel" role="tabpanel" aria-labelledby="tab-review" class="panel" hidden>
+    <section class="card" aria-labelledby="review-title">
+      <div class="card-head">
+        <h2 id="review-title">Branches and proposals</h2>
+      </div>
+      <p class="muted">Review-only view. Apply merges and proposal decisions via CLI or MCP with the reviewed heads.</p>
+      <div id="branches-status" class="state" role="status" aria-live="polite"></div>
+      <h3>Branches</h3>
+      <ul id="branches-list" class="memory-list" aria-label="Branches" aria-busy="false"></ul>
+      <div id="proposals-status" class="state" role="status" aria-live="polite"></div>
+      <h3>Pending proposals</h3>
+      <ul id="proposals-list" class="memory-list" aria-label="Pending proposals" aria-busy="false"></ul>
+    </section>
+  </section>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var SVG_NS = "http://www.w3.org/2000/svg";
+  var TONES = 6;
+  var state = {
+    q: "",
+    scope: "",
+    kind: "",
+    agent: "",
+    selectedId: null,
+    selectedScope: "",
+    pendingDeepLink: false,
+    graphLimit: 100
+  };
+
+  function byId(id) {
+    return document.getElementById(id);
+  }
+
+  function clearNode(node) {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+  }
+
+  function asText(value) {
+    if (value === undefined || value === null) {
+      return "";
+    }
+    return String(value);
+  }
+
+  function makeElement(tag, className, value) {
+    var el = document.createElement(tag);
+    if (className) {
+      el.className = className;
+    }
+    if (value !== undefined && value !== null) {
+      el.textContent = asText(value);
+    }
+    return el;
+  }
+
+  function encodePart(value) {
+    return encodeURIComponent(asText(value));
+  }
+
+  function memberHref(id, scope) {
+    return "/?id=" + encodePart(id) + "&scope=" + encodePart(scope);
+  }
+
+  function safeId(value) {
+    var parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return null;
+    }
+    return parsed;
+  }
+
+  function formatTime(value) {
+    var parsed = Number(value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return "unknown";
+    }
+    var date = new Date(parsed);
+    if (Number.isNaN(date.getTime())) {
+      return asText(value);
+    }
+    return date.toLocaleString();
+  }
+
+  function truncate(value, max) {
+    var chars = Array.from(asText(value));
+    if (chars.length <= max) {
+      return chars.join("");
+    }
+    return chars.slice(0, max).join("") + "...";
+  }
+
+  function setState(container, kind, message, retry) {
+    clearNode(container);
+    container.className = "state" + (kind ? " " + kind : "");
+    if (message) {
+      container.appendChild(makeElement("span", "state-text", message));
+    }
+    if (retry) {
+      var button = makeElement("button", "btn small", "Retry");
+      button.type = "button";
+      button.addEventListener("click", retry);
+      container.appendChild(button);
+    }
+  }
+
+  function clearState(container) {
+    clearNode(container);
+    container.className = "state";
+  }
+
+  function requestJson(url) {
+    return fetch(url, {
+      method: "GET",
+      headers: { "Accept": "application/json" },
+      credentials: "same-origin",
+      cache: "no-store"
+    }).then(function (response) {
+      if (!response.ok) {
+        var err = new Error("HTTP " + response.status);
+        err.status = response.status;
+        throw err;
+      }
+      return response.json();
+    });
+  }
+
+  function readFilters() {
+    state.q = byId("q-input").value.trim();
+    state.scope = byId("scope-input").value.trim();
+    state.kind = byId("kind-input").value.trim();
+    state.agent = byId("agent-input").value.trim();
+  }
+
+  function writeFilters(values) {
+    if (values.q !== undefined) {
+      byId("q-input").value = values.q;
+    }
+    if (values.scope !== undefined) {
+      byId("scope-input").value = values.scope;
+    }
+    if (values.kind !== undefined) {
+      byId("kind-input").value = values.kind;
+    }
+    if (values.agent !== undefined) {
+      byId("agent-input").value = values.agent;
+    }
+  }
+
+  function buildQuery(pairs) {
+    var parts = [];
+    for (var i = 0; i < pairs.length; i += 1) {
+      var key = pairs[i][0];
+      var value = pairs[i][1];
+      if (value !== undefined && value !== null && asText(value) !== "") {
+        parts.push(encodePart(key) + "=" + encodePart(value));
+      }
+    }
+    if (!parts.length) {
+      return "";
+    }
+    return "?" + parts.join("&");
+  }
+
+  function loadStats() {
+    byId("summary-count").textContent = "...";
+    byId("summary-scope").textContent = state.scope || "all scopes";
+    var url = "/api/stats" + buildQuery([["scope", state.scope]]);
+    requestJson(url).then(function (data) {
+      byId("summary-count").textContent = asText(data && data.count !== undefined ? data.count : 0);
+      byId("summary-scope").textContent = data && data.scope ? asText(data.scope) : "all scopes";
+    }).catch(function () {
+      byId("summary-count").textContent = "?";
+      byId("summary-scope").textContent = "stats unavailable";
+    });
+  }
+
+  function fillDatalist(id, values) {
+    var list = byId(id);
+    clearNode(list);
+    values.forEach(function (value) {
+      var option = document.createElement("option");
+      option.value = value;
+      list.appendChild(option);
+    });
+  }
+
+  function updateDatalists(items) {
+    var scopes = Object.create(null);
+    var kinds = Object.create(null);
+    var agents = Object.create(null);
+    items.forEach(function (item) {
+      if (item && item.scope) {
+        scopes[asText(item.scope)] = true;
+      }
+      if (item && item.kind) {
+        kinds[asText(item.kind)] = true;
+      }
+      if (item && item.agent) {
+        agents[asText(item.agent)] = true;
+      }
+    });
+    fillDatalist("scope-list", Object.keys(scopes));
+    fillDatalist("kind-list", Object.keys(kinds));
+    fillDatalist("agent-list", Object.keys(agents));
+  }
+
+  function markSelectedInList() {
+    var buttons = byId("memory-list").querySelectorAll(".memory-item");
+    for (var i = 0; i < buttons.length; i += 1) {
+      var button = buttons[i];
+      if (state.selectedId !== null && Number(button.getAttribute("data-id")) === state.selectedId) {
+        button.classList.add("selected");
+        button.setAttribute("aria-current", "true");
+      } else {
+        button.classList.remove("selected");
+        button.removeAttribute("aria-current");
+      }
+    }
+  }
+
+  function handleSelectionFromList(items) {
+    if (!state.pendingDeepLink || state.selectedId === null) {
+      return;
+    }
+    state.pendingDeepLink = false;
+    for (var i = 0; i < items.length; i += 1) {
+      if (Number(items[i].id) === state.selectedId) {
+        openDetail(items[i].id, items[i].scope);
+        return;
+      }
+    }
+    setState(byId("detail-status"), "error", "Memory not found in the loaded results.");
+  }
+
+  function renderMemoryList(items) {
+    var list = byId("memory-list");
+    clearNode(list);
+    items.forEach(function (item) {
+      var li = document.createElement("li");
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "memory-item";
+      button.setAttribute("data-id", asText(item.id));
+      if (state.selectedId !== null && Number(item.id) === state.selectedId) {
+        button.classList.add("selected");
+        button.setAttribute("aria-current", "true");
+      }
+      button.addEventListener("click", function () {
+        openDetail(item.id, item.scope);
+      });
+
+      var top = makeElement("div", "item-top");
+      top.appendChild(makeElement("span", "item-title", asText(item.title) || "(untitled)"));
+      top.appendChild(makeElement("span", "badge", asText(item.kind) || "memory"));
+
+      var meta = makeElement("div", "item-meta");
+      meta.appendChild(makeElement("span", "scope-chip", asText(item.scope) || "global"));
+      meta.appendChild(makeElement("span", "muted", asText(item.agent) || "unknown agent"));
+      meta.appendChild(makeElement("span", "muted", formatTime(item.updated_at)));
+
+      button.appendChild(top);
+      button.appendChild(meta);
+      button.appendChild(makeElement("p", "item-excerpt", truncate(item.body, 160)));
+      li.appendChild(button);
+      list.appendChild(li);
+    });
+  }
+
+  function loadMemories() {
+    var list = byId("memory-list");
+    var status = byId("list-status");
+    var count = byId("list-count");
+    clearNode(list);
+    count.textContent = "";
+    list.setAttribute("aria-busy", "true");
+    setState(status, "loading", "Loading memories...");
+    var url = "/api/memories" + buildQuery([
+      ["scope", state.scope],
+      ["q", state.q],
+      ["kind", state.kind],
+      ["agent", state.agent],
+      ["limit", "100"]
+    ]);
+    requestJson(url).then(function (data) {
+      var items = Array.isArray(data) ? data : [];
+      list.setAttribute("aria-busy", "false");
+      updateDatalists(items);
+      count.textContent = items.length + " shown";
+      if (!items.length) {
+        setState(status, "empty", "No memories match these filters.");
+      } else {
+        clearState(status);
+        renderMemoryList(items);
+      }
+      handleSelectionFromList(items);
+    }).catch(function () {
+      list.setAttribute("aria-busy", "false");
+      count.textContent = "";
+      setState(status, "error", "Could not load memories.", loadMemories);
+    });
+  }
+
+  function addProvenance(dl, label, value) {
+    dl.appendChild(makeElement("dt", "", label));
+    dl.appendChild(makeElement("dd", "", value));
+  }
+
+  function renderDetail(memory) {
+    var article = byId("detail-body");
+    clearNode(article);
+    article.hidden = false;
+
+    var head = makeElement("div", "detail-head");
+    head.appendChild(makeElement("span", "badge", asText(memory.kind) || "memory"));
+    head.appendChild(makeElement("h3", "detail-title", asText(memory.title) || "(untitled)"));
+    article.appendChild(head);
+    article.appendChild(makeElement("pre", "memory-body", asText(memory.body) || "(empty)"));
+
+    var dl = makeElement("dl", "provenance");
+    addProvenance(dl, "Scope", asText(memory.scope));
+    addProvenance(dl, "Kind", asText(memory.kind));
+    addProvenance(dl, "Memory ID", asText(memory.id));
+    addProvenance(dl, "Agent", asText(memory.agent));
+    addProvenance(dl, "Source", asText(memory.source));
+    addProvenance(dl, "Revision", "r" + asText(memory.revision));
+    addProvenance(dl, "Created", formatTime(memory.created_at));
+    addProvenance(dl, "Updated", formatTime(memory.updated_at));
+    addProvenance(dl, "Tags", asText(memory.tags) || "(none)");
+    article.appendChild(dl);
+  }
+
+  function loadHistory(id, scope) {
+    var wrap = byId("history-wrap");
+    var status = byId("history-status");
+    var tbody = byId("history-body");
+    wrap.hidden = false;
+    clearNode(tbody);
+    setState(status, "loading", "Loading history...");
+    var url = "/api/memories/" + encodePart(id) + "/history" + buildQuery([["scope", scope]]);
+    requestJson(url).then(function (data) {
+      var rows = Array.isArray(data) ? data : [];
+      if (!rows.length) {
+        setState(status, "empty", "No revisions recorded.");
+        return;
+      }
+      clearState(status);
+      rows.forEach(function (row) {
+        var tr = document.createElement("tr");
+        tr.appendChild(makeElement("td", "num", "r" + asText(row.revision)));
+        tr.appendChild(makeElement("td", "", asText(row.action)));
+        tr.appendChild(makeElement("td", "wrap", asText(row.title)));
+        tr.appendChild(makeElement("td", "", asText(row.agent)));
+        tr.appendChild(makeElement("td", "wrap", asText(row.source)));
+        tr.appendChild(makeElement("td", "nowrap", formatTime(row.changed_at)));
+        tbody.appendChild(tr);
+      });
+    }).catch(function (err) {
+      if (err && err.status === 404) {
+        setState(status, "error", "History is unavailable for this memory.");
+      } else {
+        setState(status, "error", "Could not load history.", function () {
+          loadHistory(id, scope);
+        });
+      }
+    });
+  }
+
+  function openDetail(id, scope) {
+    var safe = safeId(id);
+    if (safe === null) {
+      return;
+    }
+    var resolvedScope = asText(scope);
+    state.selectedId = safe;
+    state.selectedScope = resolvedScope;
+    state.pendingDeepLink = false;
+    showTab("memories");
+    markSelectedInList();
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, "", memberHref(safe, resolvedScope));
+    }
+    var detailStatus = byId("detail-status");
+    var article = byId("detail-body");
+    var historyWrap = byId("history-wrap");
+    article.hidden = true;
+    historyWrap.hidden = true;
+    clearNode(article);
+    clearNode(byId("history-body"));
+    setState(detailStatus, "loading", "Loading memory...");
+    var url = "/api/memories/" + encodePart(safe) + buildQuery([["scope", resolvedScope]]);
+    requestJson(url).then(function (memory) {
+      clearState(detailStatus);
+      renderDetail(memory);
+      loadHistory(safe, resolvedScope);
+    }).catch(function (err) {
+      if (err && err.status === 404) {
+        setState(detailStatus, "error", "Memory not found. It may have been deleted.", function () {
+          openDetail(safe, resolvedScope);
+        });
+      } else {
+        setState(detailStatus, "error", "Could not load this memory.", function () {
+          openDetail(safe, resolvedScope);
+        });
+      }
+    });
+  }
+
+  function toneFor(kind) {
+    var text = asText(kind);
+    var hash = 0;
+    for (var i = 0; i < text.length; i += 1) {
+      hash = (hash * 31 + text.charCodeAt(i)) % 9973;
+    }
+    return hash % TONES;
+  }
+
+  function renderGraph(nodes, edges) {
+    var svg = byId("graph-svg");
+    var nodeList = byId("graph-node-list");
+    var edgeList = byId("graph-edge-list");
+    clearNode(svg);
+    clearNode(nodeList);
+    clearNode(edgeList);
+
+    var width = 860;
+    var height = 520;
+    var centerX = width / 2;
+    var centerY = height / 2;
+    var count = nodes.length;
+    var radiusX = count < 2 ? 0 : 300;
+    var radiusY = count < 2 ? 0 : 190;
+
+    var nodeById = Object.create(null);
+    var placed = [];
+    nodes.forEach(function (node, index) {
+      var angle = count < 2 ? 0 : (Math.PI * 2 * index) / count - Math.PI / 2;
+      var x = centerX + Math.cos(angle) * radiusX;
+      var y = centerY + Math.sin(angle) * radiusY;
+      var point = { node: node, x: x, y: y };
+      nodeById[asText(node.id)] = point;
+      placed.push(point);
+    });
+
+    var defs = document.createElementNS(SVG_NS, "defs");
+    var marker = document.createElementNS(SVG_NS, "marker");
+    marker.setAttribute("id", "graph-arrow");
+    marker.setAttribute("viewBox", "0 0 10 10");
+    marker.setAttribute("refX", "16");
+    marker.setAttribute("refY", "5");
+    marker.setAttribute("markerWidth", "6");
+    marker.setAttribute("markerHeight", "6");
+    marker.setAttribute("orient", "auto-start-reverse");
+    var arrow = document.createElementNS(SVG_NS, "path");
+    arrow.setAttribute("d", "M 0 0 L 10 5 L 0 10 z");
+    arrow.setAttribute("class", "graph-arrow");
+    marker.appendChild(arrow);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    var edgeGroup = document.createElementNS(SVG_NS, "g");
+    edgeGroup.setAttribute("class", "graph-edges");
+    var shownEdges = 0;
+    edges.forEach(function (edge) {
+      var from = nodeById[asText(edge.from)];
+      var to = nodeById[asText(edge.to)];
+      if (!from || !to) {
+        return;
+      }
+      shownEdges += 1;
+      var line = document.createElementNS(SVG_NS, "line");
+      line.setAttribute("x1", asText(from.x));
+      line.setAttribute("y1", asText(from.y));
+      line.setAttribute("x2", asText(to.x));
+      line.setAttribute("y2", asText(to.y));
+      line.setAttribute("class", "graph-edge");
+      line.setAttribute("marker-end", "url(#graph-arrow)");
+      var edgeTip = document.createElementNS(SVG_NS, "title");
+      edgeTip.textContent = asText(edge.label) + " (" + asText(edge.scope) + ")";
+      line.appendChild(edgeTip);
+      edgeGroup.appendChild(line);
+
+      var midX = (from.x + to.x) / 2;
+      var midY = (from.y + to.y) / 2;
+      var edgeLabel = document.createElementNS(SVG_NS, "text");
+      edgeLabel.setAttribute("x", asText(midX));
+      edgeLabel.setAttribute("y", asText(midY - 5));
+      edgeLabel.setAttribute("class", "graph-edge-label");
+      edgeLabel.textContent = truncate(edge.label, 18);
+      edgeGroup.appendChild(edgeLabel);
+    });
+    svg.appendChild(edgeGroup);
+
+    var nodeGroup = document.createElementNS(SVG_NS, "g");
+    nodeGroup.setAttribute("class", "graph-nodes");
+    placed.forEach(function (point) {
+      var node = point.node;
+      var link = document.createElementNS(SVG_NS, "a");
+      link.setAttribute("href", memberHref(node.id, node.scope));
+      link.setAttribute("class", "graph-node");
+      link.setAttribute("role", "link");
+      link.setAttribute("tabindex", "0");
+      link.setAttribute(
+        "aria-label",
+        (asText(node.title) || "(untitled)") + ", " + asText(node.kind) + ", scope " + asText(node.scope)
+      );
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        openDetail(node.id, node.scope);
+      });
+      link.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          openDetail(node.id, node.scope);
+        }
+      });
+
+      var circle = document.createElementNS(SVG_NS, "circle");
+      circle.setAttribute("cx", asText(point.x));
+      circle.setAttribute("cy", asText(point.y));
+      circle.setAttribute("r", "15");
+      circle.setAttribute("class", "node-circle tone-" + toneFor(node.kind));
+      link.appendChild(circle);
+
+      var label = document.createElementNS(SVG_NS, "text");
+      label.setAttribute("x", asText(point.x));
+      label.setAttribute("y", asText(point.y + 32));
+      label.setAttribute("class", "graph-node-label");
+      label.textContent = truncate(node.title, 18);
+      link.appendChild(label);
+
+      var tip = document.createElementNS(SVG_NS, "title");
+      tip.textContent = (asText(node.title) || "(untitled)") + " [" + asText(node.kind) + "] - " + asText(node.scope);
+      link.appendChild(tip);
+      nodeGroup.appendChild(link);
+    });
+    svg.appendChild(nodeGroup);
+
+    placed.forEach(function (point) {
+      var node = point.node;
+      var li = document.createElement("li");
+      var link = document.createElement("a");
+      link.className = "fallback-link";
+      link.href = memberHref(node.id, node.scope);
+      link.textContent = asText(node.title) || "(untitled)";
+      link.addEventListener("click", function (event) {
+        event.preventDefault();
+        openDetail(node.id, node.scope);
+      });
+      li.appendChild(link);
+      li.appendChild(makeElement("span", "fallback-meta", asText(node.kind) + " - " + asText(node.scope)));
+      nodeList.appendChild(li);
+    });
+
+    if (!shownEdges) {
+      edgeList.appendChild(makeElement("li", "muted", "No relations in this scope."));
+      return;
+    }
+    edges.forEach(function (edge) {
+      var from = nodeById[asText(edge.from)];
+      var to = nodeById[asText(edge.to)];
+      if (!from || !to) {
+        return;
+      }
+      var li = document.createElement("li");
+      li.appendChild(makeElement("span", "edge-from", asText(from.node.title) || "(untitled)"));
+      li.appendChild(makeElement("span", "edge-arrow", " -> "));
+      li.appendChild(makeElement("span", "edge-to", asText(to.node.title) || "(untitled)"));
+      li.appendChild(makeElement("span", "edge-label", " [" + asText(edge.label) + "]"));
+      edgeList.appendChild(li);
+    });
+  }
+
+  function loadGraph() {
+    var svg = byId("graph-svg");
+    var status = byId("graph-status");
+    var truncated = byId("graph-truncated");
+    var nodeList = byId("graph-node-list");
+    var edgeList = byId("graph-edge-list");
+    clearNode(svg);
+    clearNode(nodeList);
+    clearNode(edgeList);
+    truncated.hidden = true;
+    truncated.textContent = "";
+    nodeList.setAttribute("aria-busy", "true");
+    setState(status, "loading", "Loading graph...");
+    var url = "/api/graph" + buildQuery([
+      ["scope", state.scope],
+      ["limit", String(state.graphLimit)]
+    ]);
+    requestJson(url).then(function (data) {
+      nodeList.setAttribute("aria-busy", "false");
+      var payload = data || {};
+      var nodes = Array.isArray(payload.nodes) ? payload.nodes : [];
+      var edges = Array.isArray(payload.edges) ? payload.edges : [];
+      if (!nodes.length) {
+        setState(status, "empty", "No memories to graph in this scope.");
+        return;
+      }
+      clearState(status);
+      if (payload.truncated) {
+        truncated.textContent = "Results were capped at the selected limit. Narrow the scope or raise the limit to inspect more.";
+        truncated.hidden = false;
+      }
+      renderGraph(nodes, edges);
+    }).catch(function () {
+      nodeList.setAttribute("aria-busy", "false");
+      setState(status, "error", "Could not load the relationship graph.", loadGraph);
+    });
+  }
+
+  function showTab(name) {
+    var tabs = ["memories", "graph", "review"];
+    for (var i = 0; i < tabs.length; i++) {
+      var selected = tabs[i] === name;
+      byId("tab-" + tabs[i]).setAttribute("aria-selected", selected ? "true" : "false");
+      byId("tab-" + tabs[i]).setAttribute("tabindex", selected ? "0" : "-1");
+      byId(tabs[i] + "-panel").hidden = !selected;
+    }
+    if (name === "review") {
+      loadReview();
+    }
+  }
+
+  function loadBranchPreview(entry, container) {
+    setState(container, "loading", "Loading branch preview...");
+    var url = "/api/branches/" + encodePart(entry.id) + "/preview" + buildQuery([["scope", entry.scope]]);
+    requestJson(url).then(function (data) {
+      clearNode(container);
+      container.className = "branch-preview";
+      var ready = data && data.ready ? "Ready to merge" : "Conflicts: " + asText(data && data.conflicts);
+      container.appendChild(makeElement(
+        "p",
+        "muted",
+        ready + " - branch head " + asText(data && data.branch_head) + ", target head " + asText(data && data.target_head)
+      ));
+      var changes = data && Array.isArray(data.changes) ? data.changes : [];
+      if (!changes.length) {
+        container.appendChild(makeElement("p", "muted", "No staged changes."));
+        return;
+      }
+      var list = makeElement("ul", "diff-list");
+      changes.forEach(function (change) {
+        var item = makeElement("li", "diff-entry");
+        var heading = asText(change.op) + " " + asText(change.status);
+        if (change.conflict) {
+          heading += " [" + asText(change.conflict) + "]";
+        }
+        item.appendChild(makeElement("div", "", heading + " - memory " + asText(change.memory_id)));
+        item.appendChild(makeElement("div", "muted", "Before: " + (asText(change.before_title) || "(none)")));
+        item.appendChild(makeElement("div", "muted", "After: " + (asText(change.after_title) || "(none)")));
+        list.appendChild(item);
+      });
+      container.appendChild(list);
+    }).catch(function (err) {
+      setState(
+        container,
+        "error",
+        err && err.status === 409 ? "Branch is already closed." : "Could not load branch preview.",
+        function () {
+          loadBranchPreview(entry, container);
+        }
+      );
+    });
+  }
+
+  function renderBranches(items) {
+    var list = byId("branches-list");
+    clearNode(list);
+    list.setAttribute("aria-busy", "false");
+    if (!items || items.length === 0) {
+      list.appendChild(makeElement("li", "state-text", "No branches in this scope."));
+      return;
+    }
+    items.forEach(function (entry) {
+      var item = makeElement("li", "review-item", "");
+      var head = makeElement("div", "review-head");
+      head.appendChild(makeElement(
+        "strong",
+        "",
+        "#" + asText(entry.id) + " " + asText(entry.name) + " (" + asText(entry.scope) + ")"
+      ));
+      head.appendChild(makeElement("span", "badge", entry.merged_at ? "closed" : "open"));
+      item.appendChild(head);
+      var meta = makeElement("div", "item-meta");
+      meta.appendChild(makeElement("span", "muted", "head " + asText(entry.head)));
+      meta.appendChild(makeElement("span", "muted", "agent " + asText(entry.agent)));
+      item.appendChild(meta);
+      var actions = makeElement("div", "review-actions");
+      var button = makeElement("button", "btn small", "Preview diff");
+      button.type = "button";
+      button.setAttribute("aria-expanded", "false");
+      var preview = makeElement("div", "branch-preview");
+      preview.hidden = true;
+      button.addEventListener("click", function () {
+        if (!preview.hidden) {
+          preview.hidden = true;
+          button.setAttribute("aria-expanded", "false");
+          button.textContent = "Preview diff";
+          return;
+        }
+        preview.hidden = false;
+        button.setAttribute("aria-expanded", "true");
+        button.textContent = "Hide preview";
+        loadBranchPreview(entry, preview);
+      });
+      actions.appendChild(button);
+      item.appendChild(actions);
+      item.appendChild(preview);
+      list.appendChild(item);
+    });
+  }
+
+  function renderProposals(items) {
+    var list = byId("proposals-list");
+    clearNode(list);
+    list.setAttribute("aria-busy", "false");
+    if (!items || items.length === 0) {
+      list.appendChild(makeElement("li", "state-text", "No pending proposals in this scope."));
+      return;
+    }
+    items.forEach(function (entry) {
+      var item = makeElement("li", "review-item", "");
+      var head = makeElement("div", "review-head");
+      head.appendChild(makeElement(
+        "strong",
+        "",
+        "#" + asText(entry.id) + " " + asText(entry.title)
+      ));
+      head.appendChild(makeElement("span", "badge", asText(entry.status)));
+      item.appendChild(head);
+      item.appendChild(makeElement(
+        "div",
+        "muted",
+        "from " + asText(entry.source) + " by " + asText(entry.agent)
+      ));
+      if (asText(entry.proposal_type) === "relation") {
+        item.appendChild(makeElement(
+          "div",
+          "muted",
+          "Relation: " + (asText(entry.from_title) || "(untitled)") +
+            " —[" + asText(entry.label) + "]→ " +
+            (asText(entry.to_title) || "(untitled)")
+        ));
+      }
+      item.appendChild(makeElement("p", "item-excerpt", asText(entry.body)));
+      list.appendChild(item);
+    });
+  }
+
+  function loadReview() {
+    var branchesStatus = byId("branches-status");
+    var proposalsStatus = byId("proposals-status");
+    var branchesList = byId("branches-list");
+    var proposalsList = byId("proposals-list");
+    setState(branchesStatus, "loading", "Loading branches...", null);
+    setState(proposalsStatus, "loading", "Loading proposals...", null);
+    branchesList.setAttribute("aria-busy", "true");
+    proposalsList.setAttribute("aria-busy", "true");
+    var branchUrl = "/api/branches" + (state.scope ? "?scope=" + encodePart(state.scope) : "");
+    var proposalUrl = "/api/proposals" + (state.scope ? "?scope=" + encodePart(state.scope) : "");
+    requestJson(branchUrl).then(function (data) {
+      clearState(branchesStatus);
+      var items = data && Array.isArray(data.branches) ? data.branches : [];
+      renderBranches(items);
+    }).catch(function () {
+      branchesList.setAttribute("aria-busy", "false");
+      setState(branchesStatus, "error", "Could not load branches.", loadReview);
+    });
+    requestJson(proposalUrl).then(function (data) {
+      clearState(proposalsStatus);
+      var items = data && Array.isArray(data.proposals) ? data.proposals : [];
+      renderProposals(items);
+    }).catch(function () {
+      proposalsList.setAttribute("aria-busy", "false");
+      setState(proposalsStatus, "error", "Could not load proposals.", loadReview);
+    });
+  }
+
+  function refreshAll() {
+    readFilters();
+    loadStats();
+    loadMemories();
+    loadGraph();
+    if (state.selectedId !== null && state.selectedScope) {
+      openDetail(state.selectedId, state.selectedScope);
+    }
+  }
+
+  function resetFilters() {
+    writeFilters({ q: "", scope: "", kind: "", agent: "" });
+    state.q = "";
+    state.scope = "";
+    state.kind = "";
+    state.agent = "";
+    loadStats();
+    loadMemories();
+    loadGraph();
+  }
+
+  function init() {
+    var params = new URLSearchParams(window.location.search);
+    var initial = {
+      q: params.get("q") || "",
+      scope: params.get("scope") || "",
+      kind: params.get("kind") || "",
+      agent: params.get("agent") || ""
+    };
+    writeFilters(initial);
+    state.q = initial.q;
+    state.scope = initial.scope;
+    state.kind = initial.kind;
+    state.agent = initial.agent;
+
+    var deepId = safeId(params.get("id"));
+    if (deepId !== null) {
+      state.selectedId = deepId;
+      state.selectedScope = initial.scope;
+      state.pendingDeepLink = initial.scope === "";
+    }
+
+    byId("filter-form").addEventListener("submit", function (event) {
+      event.preventDefault();
+      readFilters();
+      loadStats();
+      loadMemories();
+      loadGraph();
+    });
+    byId("reset-btn").addEventListener("click", resetFilters);
+    byId("refresh-btn").addEventListener("click", refreshAll);
+    byId("tab-memories").addEventListener("click", function () {
+      showTab("memories");
+    });
+    byId("tab-graph").addEventListener("click", function () {
+      showTab("graph");
+    });
+    byId("tab-review").addEventListener("click", function () {
+      showTab("review");
+    });
+    byId("view-tabs").addEventListener("keydown", function (event) {
+      var tabs = ["memories", "graph", "review"];
+      var current = event.target && event.target.id ? event.target.id.replace("tab-", "") : "";
+      var index = tabs.indexOf(current);
+      if (index < 0) {
+        return;
+      }
+      var next = -1;
+      if (event.key === "ArrowRight") {
+        next = (index + 1) % tabs.length;
+      } else if (event.key === "ArrowLeft") {
+        next = (index + tabs.length - 1) % tabs.length;
+      } else if (event.key === "Home") {
+        next = 0;
+      } else if (event.key === "End") {
+        next = tabs.length - 1;
+      }
+      if (next >= 0) {
+        event.preventDefault();
+        showTab(tabs[next]);
+        byId("tab-" + tabs[next]).focus();
+      }
+    });
+    byId("graph-limit").addEventListener("change", function (event) {
+      var parsed = Number(event.target.value);
+      if (Number.isFinite(parsed) && parsed > 0) {
+        state.graphLimit = parsed;
+        loadGraph();
+      }
+    });
+
+    loadStats();
+    loadMemories();
+    loadGraph();
+    if (window.location.hash === "#review") {
+      showTab("review");
+    }
+    if (state.selectedId !== null && state.selectedScope !== "") {
+      openDetail(state.selectedId, state.selectedScope);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
+"""?
+        page.into_str()
+    } catch {
+        _ => "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><title>Hamer — Harness Memory</title></head><body><main><h1>Hamer</h1><p role='alert'>Dashboard template failed to render. Check the server logs.</p></main></body></html>"
+    }
+}

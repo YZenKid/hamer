@@ -1,0 +1,47 @@
+namespace blood_agent_memory.eval_tests
+
+test "labelled eval baseline is repeatable and scope isolated" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let first = blood_agent_memory.eval.run_eval(10, false)?
+        let second = blood_agent_memory.eval.run_eval(10, false)?
+        assert first.mean_precision_at_k == second.mean_precision_at_k
+        assert first.mean_recall_at_k == second.mean_recall_at_k
+        assert first.mean_mrr == second.mean_mrr
+        for i in 0..first.per_query.len() {
+            assert first.per_query[i].query_id == second.per_query[i].query_id
+            assert first.per_query[i].returned == second.per_query[i].returned
+        }
+        assert first.queries == 7
+        assert first.mean_recall_at_k == 1.0
+        let leak = first.per_query[5]
+        assert leak.query_id == "q-scope-leak"
+        assert leak.expected == 0
+        assert leak.retrieved_relevant == 0
+        assert leak.recall_at_k == 0.0
+        for key in leak.returned {
+            assert key != "foreign-wal"
+        }
+        let other = first.per_query[6]
+        assert other.query_id == "q-other-scope"
+        assert other.returned.len() == 1
+        assert other.returned[0] == "foreign-wal"
+    }
+}
+
+test "deliberate ranking change is visible in evaluation report" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let baseline = blood_agent_memory.eval.run_eval(10, false)?
+        let ranked = blood_agent_memory.eval.run_eval(10, true)?
+        assert baseline.mode == "baseline"
+        assert ranked.mode == "relevance"
+        assert baseline.mean_recall_at_k == 1.0
+        assert ranked.mean_recall_at_k == 1.0
+        let base_storage = baseline.per_query[1]
+        let ranked_storage = ranked.per_query[1]
+        assert base_storage.returned[0] != ranked_storage.returned[0]
+        assert ranked_storage.returned[0] == "sqlite-wal"
+        assert base_storage.mrr < ranked_storage.mrr
+    }
+}

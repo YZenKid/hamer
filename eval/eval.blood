@@ -1,0 +1,127 @@
+namespace blood_agent_memory.eval
+
+@derive(Eq, Show, std.Json)
+pub struct QueryReport {
+    pub query_id: str,
+    pub scope: str,
+    pub query: str,
+    pub expected: i64,
+    pub retrieved_relevant: i64,
+    pub precision_at_k: f64,
+    pub recall_at_k: f64,
+    pub mrr: f64,
+    pub returned: Vec<str>,
+}
+
+@derive(Eq, Show, std.Json)
+pub struct EvalReport {
+    pub mode: str,
+    pub limit: u64,
+    pub queries: i64,
+    pub mean_precision_at_k: f64,
+    pub mean_recall_at_k: f64,
+    pub mean_mrr: f64,
+    pub per_query: Vec<QueryReport>,
+}
+
+fn has_key(keys: Vec<str>, target: str) -> bool {
+    for key in keys {
+        if key == target {
+            return true
+        }
+    }
+    false
+}
+
+fn index_of(keys: Vec<str>, target: str, at: u64) -> u64 {
+    let i: u64 = at
+    while i < keys.len() {
+        if keys[i] == target {
+            return i
+        }
+        i += 1
+    }
+    keys.len()
+}
+
+pub fn run_eval(limit: u64, relevance_order: bool) -> EvalReport needs { sql.Db } fails { blood_agent_memory.StoreError, sql.Error } {
+    let existing: i64 = blood_agent_memory.count_memories("")?
+    if existing == 0 {
+    for item in blood_agent_memory.eval.corpus() {
+        let _ = blood_agent_memory.remember(
+            item.scope, item.kind, item.title, item.body, item.tags, item.agent, item.source, 1_000,
+        )?
+    }
+    }
+    let reports: Vec<QueryReport> = []
+    let sum_precision: f64 = 0.0
+    let sum_recall: f64 = 0.0
+    let sum_mrr: f64 = 0.0
+    let recall_queries: i64 = 0
+    for query in blood_agent_memory.eval.queries() {
+        let results = blood_agent_memory.recall_ranked(
+            query.scope, query.query, "", "", limit, relevance_order,
+        )?
+        let got_keys: Vec<str> = []
+        let relevant_hits: i64 = 0
+        let reciprocal_rank: f64 = 0.0
+        let rank: u64 = 1
+        for memory in results {
+            let key: str = memory.source.clone()
+            got_keys.push(key.clone())
+            if has_key(query.relevant, key) {
+                relevant_hits += 1
+                if reciprocal_rank == 0.0 {
+                    reciprocal_rank = 1.0 / rank.to_f64()
+                }
+            }
+            rank += 1
+        }
+        let expected: i64 = query.relevant.len().to_i64()
+        let precision: f64 = if limit > 0 {
+            relevant_hits.to_f64() / limit.to_f64()
+        } else {
+            0.0
+        }
+        let recall: f64 = if expected > 0 {
+            recall_queries += 1
+            relevant_hits.to_f64() / expected.to_f64()
+        } else {
+            0.0
+        }
+        sum_precision += precision
+        sum_recall += recall
+        sum_mrr += reciprocal_rank
+        reports.push(QueryReport {
+            query_id: query.id,
+            scope: query.scope,
+            query: query.query,
+            expected,
+            retrieved_relevant: relevant_hits,
+            precision_at_k: precision,
+            recall_at_k: recall,
+            mrr: reciprocal_rank,
+            returned: got_keys,
+        })
+    }
+    let total: f64 = reports.len().to_f64()
+    EvalReport {
+        mode: if relevance_order { "relevance" } else { "baseline" },
+        limit,
+        queries: reports.len().to_i64(),
+        mean_precision_at_k: sum_precision / total,
+        mean_recall_at_k: if recall_queries > 0 {
+            sum_recall / recall_queries.to_f64()
+        } else {
+            0.0
+        },
+        mean_mrr: sum_mrr / total,
+        per_query: reports,
+    }
+}
+
+pub fn publish_reports(path: str) -> () needs { sql.Db, std.sys.Fs } fails { blood_agent_memory.StoreError, sql.Error, std.sys.IoError } {
+    let baseline = run_eval(10, false)?
+    let ranked = run_eval(10, true)?
+    std.sys.write_text(path, "{\"baseline\":${std.json.encode(baseline)},\"relevance\":${std.json.encode(ranked)}}")?
+}
