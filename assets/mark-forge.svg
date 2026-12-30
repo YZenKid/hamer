@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">Hamer forge mark</title>
+  <desc id="desc">A line-art hammer strikes a database, sending sparks outward from the impact point.</desc>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1c2437"/>
+      <stop offset="1" stop-color="#0b0e16"/>
+    </linearGradient>
+    <linearGradient id="coral" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff9aa7"/>
+      <stop offset="1" stop-color="#e11d48"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b7d1ff"/>
+      <stop offset="1" stop-color="#5786e0"/>
+    </linearGradient>
+    <radialGradient id="halo" cx=".5" cy=".42" r=".58">
+      <stop offset="0" stop-color="#ff4d68" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#ff4d68" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="warm" cx=".55" cy=".5" r=".5">
+      <stop offset="0" stop-color="#ffd3a1" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#ffd3a1" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="116" fill="url(#tile)"/>
+  <rect width="512" height="512" rx="116" fill="url(#halo)"/>
+  <rect x="7" y="7" width="498" height="498" rx="109" fill="none" stroke="#34445c" stroke-width="3" opacity=".85"/>
+  <circle cx="264" cy="250" r="170" fill="url(#warm)"/>
+
+  <g transform="translate(554 4) scale(-1 1)">
+    <!-- database -->
+    <g fill="#0f1624" stroke="url(#blue)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M98 176 V356 C98 376 142 392 196 392 C250 392 294 376 294 356 V176"/>
+      <path d="M98 244 C98 264 142 280 196 280 C250 280 294 264 294 244"/>
+      <path d="M98 310 C98 330 142 346 196 346 C250 346 294 330 294 310"/>
+      <ellipse cx="196" cy="176" rx="98" ry="36"/>
+      <ellipse cx="196" cy="176" rx="63" ry="21" stroke-width="8" opacity=".45"/>
+    </g>
+
+    <!-- sparks radiating from the impact point -->
+    <g stroke="#ffd3a1" stroke-width="12" stroke-linecap="round">
+      <path d="M262 220 L228 198"/>
+      <path d="M282 198 L276 166"/>
+      <path d="M250 246 L212 249"/>
+      <path d="M260 272 L228 296"/>
+      <path d="M284 284 L272 320"/>
+    </g>
+    <g fill="#ffd3a1">
+      <path d="M227 263 L240 258 L234 273 Z"/>
+      <path d="M300 288 L311 298 L305 304 L294 294 Z"/>
+    </g>
+
+    <!-- hammer, rotated to strike from the lower right -->
+    <g transform="translate(342 192) rotate(-45)">
+      <g fill="#0f1624" stroke="#0f1624" stroke-width="24" stroke-linejoin="round">
+        <path d="M-74 -15 L-59 -29 H59 L74 -15 V15 L59 29 H-59 L-74 15 Z"/>
+        <path d="M-22 27 H22 V58 H-22 Z"/>
+        <path d="M-17 54 H17 V180 Q17 196 0 196 Q-17 196 -17 180 Z"/>
+      </g>
+      <g fill="#0f1624" stroke="url(#coral)" stroke-width="14" stroke-linejoin="round">
+        <path d="M-74 -15 L-59 -29 H59 L74 -15 V15 L59 29 H-59 L-74 15 Z"/>
+        <path d="M-22 27 H22 V58 H-22 Z"/>
+        <path d="M-17 54 H17 V180 Q17 196 0 196 Q-17 196 -17 180 Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

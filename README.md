@@ -1,5 +1,13 @@
 # Hamer
 
+<img src="assets/mark-forge.png" alt="Hamer logo: a hammer forging a database" width="160">
+
+[![Version: 0.1.0-beta.3](https://img.shields.io/badge/version-0.1.0--beta.3-ff5c6c)](package.blood)
+[![License: MIT](https://img.shields.io/badge/license-MIT-8ab4ff)](LICENSE)
+[![Built with Blood](https://img.shields.io/badge/built%20with-Blood-ff5c6c)](#requirements)
+![SQLite](https://img.shields.io/badge/SQLite-embedded-8ab4ff)
+![Protocol: MCP](https://img.shields.io/badge/protocol-MCP-ffd3a1)
+
 **Harness Memory** is a self-hosted, shared memory system for coding agents.
 Hamer connects Codex, Claude Code, and OpenCode to one local SQLite store,
 with scoped automatic recall, an MCP interface, and a web dashboard.
