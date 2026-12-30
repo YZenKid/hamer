@@ -1,6 +1,6 @@
 namespace blood_agent_memory
 
-pub const APP_VERSION: str = "0.1.0-beta.1"
+pub const APP_VERSION: str = "0.1.0-beta.2"
 pub const SCHEMA_VERSION: i64 = 3
 const PRIVATE_FILE_MODE: u32 = 384u32
 const COPY_CHUNK_BYTES: u64 = 65_536

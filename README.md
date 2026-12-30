@@ -4,7 +4,7 @@
 Hamer connects Codex, Claude Code, and OpenCode to one local SQLite store,
 with scoped automatic recall, an MCP interface, and a web dashboard.
 
-**Current release:** `0.1.0-beta.1`. This is a beta release; expect rough
+**Current release:** `0.1.0-beta.2`. This is a beta release; expect rough
 edges and back up your database before upgrades or experiments.
 
 > Hamer is written in [Blood](https://github.com/blood-lang/blood). The
