@@ -2,6 +2,8 @@ import io
 import json
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -59,6 +61,20 @@ class AutoRecallTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_standalone_hook_without_semantic_module_still_runs(self):
+        standalone = self.root / "auto_recall.py"
+        standalone.write_text(Path(auto_recall.__file__).read_text(encoding="utf-8"), encoding="utf-8")
+        environment = dict(os.environ, BAM_BIN=str(self.binary), BAM_DB=str(self.db),
+                           BAM_SCOPE="repo:active", BAM_SEMANTIC_MODEL="tiny")
+        environment.pop("PYTHONPATH", None)
+        result = subprocess.run(
+            [sys.executable, str(standalone), "--host", "opencode", "--cwd", str(self.root)],
+            input=json.dumps({"prompt": "codex hooks recall"}), env=environment,
+            capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Memory hook", result.stdout)
 
     def test_project_scope_reads_scope_file_without_git(self):
         self.scope_file.write_text("project:explicit\n", encoding="utf-8")

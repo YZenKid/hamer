@@ -1,7 +1,11 @@
 import json
 import io
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -205,6 +209,54 @@ class SemanticMemoryTests(unittest.TestCase):
         ).fetchone()
         self.assertIsNone(row)
 
+    def test_unindexed_lexical_match_is_not_hidden_by_cached_memory(self):
+        self.insert_memory(1, "repo:test", "Old cached", "Unrelated")
+        self.insert_memory(2, "repo:test", "Exact matching target", "exact matching target")
+        self.connection.execute(
+            "INSERT INTO hamer_embeddings VALUES (1, 1, 'tiny', 2, '[1,0]', 0)"
+        )
+        self.connection.commit()
+        with patch.object(semantic_memory, "embed_texts", return_value=[[1.0, 0.0]]):
+            results = semantic_memory.semantic_search(
+                self.db_path, "repo:test", "exact matching target", model="tiny"
+            )
+        self.assertEqual(results[0]["id"], 2)
+        self.assertIsNone(results[0]["cosine_similarity"])
+
+    def test_search_and_index_cover_memories_beyond_first_page(self):
+        self.connection.executemany(
+            "INSERT INTO memories VALUES (?, 'repo:test', 'fact', ?, ?, '', "
+            "'codex', 'test', 1, 1, ?, 0)",
+            [(item, f"title {item}", "archive match" if item == 1 else "other", item)
+             for item in range(1, 2003)],
+        )
+        self.connection.commit()
+        results = semantic_memory.semantic_search(
+            self.db_path, "repo:test", "archive match", model="tiny"
+        )
+        self.assertEqual([item["id"] for item in results], [1])
+        with patch.object(semantic_memory, "embed_texts", return_value=[[1.0, 0.0]]):
+            result = semantic_memory.index_memories(
+                self.connection, "repo:test", model="tiny", limit=1, offset=2001
+            )
+        self.assertEqual(result["indexed"], 1)
+        self.assertEqual(
+            self.connection.execute("SELECT memory_id FROM hamer_embeddings").fetchone()[0], 1
+        )
+
+    def test_default_database_path_and_clean_missing_database_error(self):
+        with patch.dict(os.environ, {"BAM_DB": ""}, clear=False):
+            self.assertEqual(semantic_memory.db_path_from_env(), Path("blood-memory.db").resolve())
+        environment = dict(os.environ, BAM_DB=str(self.db_path.parent / "missing.db"))
+        result = subprocess.run(
+            [sys.executable, str(Path(semantic_memory.__file__)), "search",
+             "--scope", "repo:test", "--query", "query"],
+            env=environment, capture_output=True, text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("database does not exist", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_consolidation_stages_only_evidence_backed_pending_proposals(self):
         first = self.insert_episode("session:1", "decided database stays local")
         second = self.insert_episode("session:2", "confirmed data remains on local SQLite")
@@ -260,6 +312,105 @@ class SemanticMemoryTests(unittest.TestCase):
             )
         self.assertEqual(result["proposals"], 0)
         self.assertEqual(result["status"], "no-supported-facts")
+
+    def test_consolidation_rejects_private_tags_and_non_string_output(self):
+        first = self.insert_episode("session:1", "regular detail")
+        second = self.insert_episode("session:2", "same regular detail")
+        facts = [
+            {"title": "Leaked", "body": "<private>hidden text</private>", "evidence_ids": [first, second]},
+            {"title": ["not", "a", "title"], "body": "A valid length body", "evidence_ids": [first, second]},
+        ]
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=facts):
+            result = semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        self.assertEqual(result["proposals"], 0)
+
+    def test_consolidation_rechecks_deleted_evidence_before_commit(self):
+        first = self.insert_episode("one", "First evidence")
+        second = self.insert_episode("two", "Second evidence")
+
+        def delete_during_request(*_args):
+            self.connection.execute("UPDATE episodes SET deleted = 1 WHERE id = ?", (first,))
+            self.connection.commit()
+            return [{"title": "Fact", "body": "A supported fact", "evidence_ids": [first, second]}]
+
+        with patch.object(semantic_memory, "_chat_consolidation", side_effect=delete_during_request):
+            result = semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        self.assertEqual(result["status"], "evidence-changed")
+        self.assertEqual(self.connection.execute("SELECT count(*) FROM proposals").fetchone()[0], 0)
+        self.assertEqual(self.connection.execute(
+            "SELECT count(*) FROM hamer_consolidation_cursors"
+        ).fetchone()[0], 0)
+
+    def test_consolidation_guards_empty_result_against_concurrent_cursor(self):
+        self.insert_episode("one", "First evidence")
+        self.insert_episode("two", "Second evidence")
+
+        def concurrent_update(*_args):
+            self.connection.execute(
+                "INSERT INTO hamer_consolidation_cursors VALUES ('repo:test', 999, 'other', 1)"
+            )
+            self.connection.commit()
+            return []
+
+        with patch.object(semantic_memory, "_chat_consolidation", side_effect=concurrent_update):
+            result = semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        self.assertEqual(result["status"], "concurrent-run-skipped")
+        self.assertEqual(self.connection.execute(
+            "SELECT last_episode_id FROM hamer_consolidation_cursors"
+        ).fetchone()[0], 999)
+
+    def test_no_facts_can_be_reconsidered_with_later_evidence(self):
+        first = self.insert_episode("one", "First evidence")
+        self.insert_episode("two", "Second evidence")
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=[]):
+            self.assertEqual(semantic_memory.consolidate(
+                self.db_path, "repo:test", "codex", model="tiny"
+            )["status"], "no-supported-facts")
+        third = self.insert_episode("three", "Later evidence")
+        facts = [{"title": "Fact", "body": "A supported fact", "evidence_ids": [first, third]}]
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=facts):
+            result = semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        self.assertEqual(result["proposals"], 1)
+        evidence = self.connection.execute(
+            "SELECT episode_id FROM hamer_consolidation_evidence ORDER BY episode_id"
+        ).fetchall()
+        self.assertEqual([row[0] for row in evidence], [first, third])
+
+    def test_explicit_replay_preserves_cursor_and_can_recover_old_evidence(self):
+        first = self.insert_episode("one", "First evidence")
+        second = self.insert_episode("two", "Second evidence")
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=[]):
+            semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        self.connection.execute(
+            "UPDATE hamer_consolidation_cursors SET last_episode_id = 100 WHERE scope = 'repo:test'"
+        )
+        self.connection.commit()
+        facts = [{"title": "Fact", "body": "A supported fact", "evidence_ids": [first, second]}]
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=facts):
+            result = semantic_memory.consolidate(
+                self.db_path, "repo:test", "codex", model="tiny", replay_after=0
+            )
+        self.assertEqual(result["proposals"], 1)
+        self.assertEqual(self.connection.execute(
+            "SELECT last_episode_id FROM hamer_consolidation_cursors"
+        ).fetchone()[0], 100)
+
+    def test_synthetic_episode_has_no_source_copy_and_earliest_retention(self):
+        first = self.insert_episode("one", "Private source body")
+        second = self.insert_episode("two", "Second source body")
+        expiry = int(time.time() * 1000) + 60_000
+        self.connection.execute(
+            "UPDATE episodes SET retention_until = ? WHERE id = ?", (expiry, first)
+        )
+        self.connection.commit()
+        facts = [{"title": "Fact", "body": "A supported fact", "evidence_ids": [first, second]}]
+        with patch.object(semantic_memory, "_chat_consolidation", return_value=facts):
+            semantic_memory.consolidate(self.db_path, "repo:test", "codex", model="tiny")
+        synthetic = self.connection.execute(
+            "SELECT content, retention_until FROM episodes WHERE source LIKE 'consolidation:%'"
+        ).fetchone()
+        self.assertNotIn("Private source body", synthetic["content"])
+        self.assertEqual(synthetic["retention_until"], expiry)
 
     def test_mcp_search_serializes_complete_memory_fields_and_scope(self):
         self.insert_memory(1, "repo:test", "Local database", "SQLite stores state")

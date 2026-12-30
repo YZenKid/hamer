@@ -149,6 +149,10 @@ URLs, so memory text is not sent to a remote embedding service.
 The hook uses a fail-open 1.5-second model timeout by default; tune it with
 `BAM_SEMANTIC_HOOK_TIMEOUT`. Keep autoindex disabled for predictable prompt
 latency, then run the explicit index command after adding or editing memories.
+Indexing processes at most 2,000 candidates per call; repeat with `--offset`
+set to the returned `next_offset` to cover older pages. Search scans scope
+pages and uses lexical scores for memories without a current embedding, so
+large scopes can take longer even with cached embeddings.
 
 For MCP clients, add these environment variables to the existing Hamer server
 entry:
@@ -176,11 +180,20 @@ BAM_DB=/absolute/path/to/blood-memory.db \
 ```
 
 At most 12 episodes are processed per run. A candidate fact must cite at least
-two selected episode IDs; Hamer stores the result as a pending proposal linked
-to a redacted consolidation episode. Proposals are never promoted
-automatically. Review them in the dashboard or with the existing proposal
-review command. The local model can still produce incorrect synthesis, so
-verify the evidence before promotion.
+two selected episode IDs, including at least one new episode; Hamer records
+the evidence links and stores only references, not copies of source text, in
+the synthetic episode. Proposals are never promoted automatically. Source
+evidence is checked again before commit and promotion; deletion or purging of
+a source rejects dependent pending proposals. Source content already copied by
+older releases is scrubbed when the source is deleted or purged, but soft
+deletion and backups may still retain historical data.
+
+Recent retained episodes overlap later batches, so an earlier unsupported fact
+can be reconsidered with new evidence. To retry older retained episodes, pass
+`--replay-after 0` (or another episode ID). Replay leaves the progress cursor
+monotonic but can create duplicate proposals. Review proposals in the
+dashboard or with the existing proposal review command: cited IDs do not
+guarantee that a model's synthesis is correct.
 
 Scope is resolved in this order:
 
@@ -222,6 +235,10 @@ OpenCode plugin directory, preserving their sibling relationship:
   auto_recall.py
 ```
 
+For semantic recall, also place `hooks/semantic_memory.py` and
+`hooks/semantic_storage.py` and `hooks/semantic_ollama.py` in the same directory. If they are absent,
+automatic recall remains available with lexical ranking.
+
 Alternatively install them under `~/.config/opencode/plugins/` for all
 projects. The plugin uses OpenCode's V2 prompt hook and keyed session
 instructions: it refreshes one entry per prompt, keeps the user's prompt
@@ -231,7 +248,9 @@ in the OpenCode process environment only when the defaults are insufficient.
 
 ### Safety and resource profile
 
-The hook only reads memory and never writes conversation transcripts. It
+By default the hook only reads memory and never writes conversation
+transcripts. If semantic autoindexing is enabled, it also writes embedding
+cache entries. It
 retrieves on prompt submission rather than loading the whole store at startup,
 does not start a daemon, does not modify host-global config, and does not
 silently broaden a missing project scope to all scopes. Local scope is a data

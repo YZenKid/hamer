@@ -1,7 +1,7 @@
 namespace blood_agent_memory
 
-pub const APP_VERSION: str = "0.1.0-beta.2"
-pub const SCHEMA_VERSION: i64 = 3
+pub const APP_VERSION: str = "0.1.0-beta.3"
+pub const SCHEMA_VERSION: i64 = 4
 const PRIVATE_FILE_MODE: u32 = 384u32
 const COPY_CHUNK_BYTES: u64 = 65_536
 
@@ -597,8 +597,39 @@ CREATE TABLE IF NOT EXISTS proposals (
 );
 CREATE INDEX IF NOT EXISTS idx_proposals_scope ON proposals(scope, status, id);
 CREATE INDEX IF NOT EXISTS idx_proposals_episode ON proposals(episode_id);
+CREATE TABLE IF NOT EXISTS hamer_consolidation_evidence (
+    proposal_id INTEGER NOT NULL,
+    episode_id INTEGER NOT NULL,
+    PRIMARY KEY(proposal_id, episode_id)
+);
+CREATE INDEX IF NOT EXISTS idx_consolidation_evidence_episode
+    ON hamer_consolidation_evidence(episode_id, proposal_id);
 "#,
     )?
+    if from_version < 4 {
+        let legacy = sql.query_as<ProposalRow>("SELECT * FROM proposals", [])?
+        let prefix: str = "consolidation:episodes:"
+        for proposal in legacy {
+            if proposal.source.starts_with(prefix) {
+                let source: str = proposal.source.clone()
+                let tail: str = source[prefix.len()..source.len()].clone()
+                let ids = tail.split(",")
+                for raw_id in ids {
+                    let episode_id: i64 = try {
+                        std.num.parse_i64(raw_id)?
+                    } catch {
+                        _ => 0,
+                    }
+                    if episode_id > 0 {
+                        let _ = sql.exec(
+                            "INSERT OR IGNORE INTO hamer_consolidation_evidence(proposal_id, episode_id) VALUES (?, ?)",
+                            [sql.int(proposal.id), sql.int(episode_id)],
+                        )?
+                    }
+                }
+            }
+        }
+    }
     if from_version < 2 {
         sql.exec(
             "INSERT INTO scope_heads(scope, head) SELECT scope, COUNT(*) FROM memories GROUP BY scope ON CONFLICT(scope) DO UPDATE SET head = excluded.head",
@@ -1550,6 +1581,8 @@ pub fn delete_episode(episode_id: i64, scope: str) -> () needs { sql.Db } fails 
         )? ?? fail StoreError.NotFound { id: episode_id }
         let _ = tx.exec(sql"UPDATE episodes SET deleted = 1 WHERE id = ${episode_id}")?
         let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${row.created_at} WHERE episode_id = ${episode_id} AND status = 'pending'")?
+        let _ = tx.exec(sql"UPDATE episodes SET content = '[REDACTED: evidence deleted]' WHERE id IN (SELECT p.episode_id FROM proposals p JOIN hamer_consolidation_evidence e ON e.proposal_id = p.id WHERE e.episode_id = ${episode_id}) AND source LIKE 'consolidation:%'")?
+        let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${row.created_at} WHERE status = 'pending' AND id IN (SELECT proposal_id FROM hamer_consolidation_evidence WHERE episode_id = ${episode_id})")?
     }?
 }
 
@@ -1562,6 +1595,8 @@ pub fn purge_expired_episodes(now: i64) -> i64 needs { sql.Db } fails { sql.Erro
         for row in expired {
             let _ = tx.exec(sql"UPDATE episodes SET deleted = 1 WHERE id = ${row.id}")?
             let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${now} WHERE episode_id = ${row.id} AND status = 'pending'")?
+            let _ = tx.exec(sql"UPDATE episodes SET content = '[REDACTED: evidence expired]' WHERE id IN (SELECT p.episode_id FROM proposals p JOIN hamer_consolidation_evidence e ON e.proposal_id = p.id WHERE e.episode_id = ${row.id}) AND source LIKE 'consolidation:%'")?
+            let _ = tx.exec(sql"UPDATE proposals SET status = 'rejected', reviewed_at = ${now} WHERE status = 'pending' AND id IN (SELECT proposal_id FROM hamer_consolidation_evidence WHERE episode_id = ${row.id})")?
         }
         count
     }?
@@ -1699,9 +1734,20 @@ pub fn review_proposal(
         let promoted_memory_id: i64 = 0
         let promoted_relation_id: i64 = 0
         if decision == "promote" {
-            let _episode = tx.query_opt<EpisodeRow>(
+            let episode = tx.query_opt<EpisodeRow>(
                 sql"SELECT * FROM episodes WHERE id = ${proposal.episode_id}",
             )? ?? fail StoreError.NotFound { id: proposal.episode_id }
+            if proposal.source.starts_with("consolidation:episodes:") {
+                let total = tx.query_one<TableCountRow>(
+                    sql"SELECT COUNT(*) AS total FROM hamer_consolidation_evidence WHERE proposal_id = ${proposal_id}",
+                )?.total
+                let valid = tx.query_one<TableCountRow>(
+                    sql"SELECT COUNT(*) AS total FROM hamer_consolidation_evidence e JOIN episodes s ON s.id = e.episode_id WHERE e.proposal_id = ${proposal_id} AND s.scope = ${scope} AND s.deleted = 0 AND s.retention_until > ${now}",
+                )?.total
+                if total < 2 || valid != total || episode.deleted != 0 || episode.retention_until <= now {
+                    fail StoreError.InvalidInput { field: "consolidation_evidence" }
+                }
+            }
             if proposal.proposal_type == "relation" {
                 let from_matches = tx.query_as<IdRow>(
                     sql"SELECT id FROM memories WHERE scope = ${scope} AND title = ${proposal.from_title} AND deleted = 0 ORDER BY id LIMIT 2",

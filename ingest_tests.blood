@@ -1,5 +1,100 @@
 namespace blood_agent_memory.ingest_tests
 
+test "consolidated evidence remains valid through review and deletion" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let first = blood_agent_memory.store_episode(
+            "repo:test", "first", "codex", "deterministic", "First evidence", 1, 100,
+        )?
+        let second = blood_agent_memory.store_episode(
+            "repo:test", "second", "codex", "deterministic", "Second evidence", 7, 100,
+        )?
+        let synthetic = blood_agent_memory.store_episode(
+            "repo:test", "consolidation:test", "codex", "deterministic", "Supported summary", 7, 100,
+        )?
+        let proposals = blood_agent_memory.distill_episode(synthetic.id, "repo:test", "codex", 100)?
+        let proposal_id = proposals[0].id
+        let source = "consolidation:episodes:${first.id},${second.id}"
+        let _ = sql.exec("UPDATE proposals SET source = ? WHERE id = ?", [sql.text(source), sql.int(proposal_id)])?
+        let _ = sql.exec("INSERT INTO hamer_consolidation_evidence VALUES (?, ?)", [sql.int(proposal_id), sql.int(first.id)])?
+        let _ = sql.exec("INSERT INTO hamer_consolidation_evidence VALUES (?, ?)", [sql.int(proposal_id), sql.int(second.id)])?
+        let expired: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(proposal_id, "repo:test", "promote", 100 + 86_400_000)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.InvalidInput { field } if field == "consolidation_evidence" => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert expired == Result.Err(1)
+        blood_agent_memory.delete_episode(first.id, "repo:test")?
+        let pending = blood_agent_memory.list_proposals("repo:test", "pending", 10)?
+        assert pending.len() == 0
+        let rejected = blood_agent_memory.list_proposals("repo:test", "rejected", 10)?
+        assert rejected.len() == 1
+        let scrubbed = blood_agent_memory.get_episode(synthetic.id, "repo:test")? ?? fail std.NotFound {}
+        assert scrubbed.content == "[REDACTED: evidence deleted]"
+    }
+}
+
+test "migration restores legacy consolidation evidence links" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let first = blood_agent_memory.store_episode(
+            "repo:test", "first", "codex", "deterministic", "First evidence", 7, 100,
+        )?
+        let second = blood_agent_memory.store_episode(
+            "repo:test", "second", "codex", "deterministic", "Second evidence", 7, 100,
+        )?
+        let synthetic = blood_agent_memory.store_episode(
+            "repo:test", "consolidation:test", "codex", "deterministic", "Supported summary", 7, 100,
+        )?
+        let proposals = blood_agent_memory.distill_episode(synthetic.id, "repo:test", "codex", 100)?
+        let proposal_id = proposals[0].id
+        let source = "consolidation:episodes:${first.id},${second.id},99999"
+        let _ = sql.exec("UPDATE proposals SET source = ? WHERE id = ?", [sql.text(source), sql.int(proposal_id)])?
+        let _ = sql.exec("UPDATE schema_meta SET value = '3' WHERE key = 'schema_version'", [])?
+        let _ = sql.exec("DROP TABLE hamer_consolidation_evidence", [])?
+        blood_agent_memory.init_schema()?
+        let invalid: Result<i64, i64> = try {
+            blood_agent_memory.review_proposal(proposal_id, "repo:test", "promote", 101)?
+            Result.Ok(0)
+        } catch {
+            blood_agent_memory.StoreError.InvalidInput { field } if field == "consolidation_evidence" => Result.Err(1),
+            _ => Result.Err(2),
+        }
+        assert invalid == Result.Err(1)
+        let _ = sql.exec("DELETE FROM hamer_consolidation_evidence WHERE episode_id = ?", [sql.int(99999)])?
+        let promoted = blood_agent_memory.review_proposal(proposal_id, "repo:test", "promote", 101)?
+        assert promoted.status == "promoted"
+    }
+}
+
+test "purge rejects consolidated proposals when source evidence expires" {
+    provide { std.sys.Clock.Fixed, sql.sqlite.Memory } {
+        blood_agent_memory.init_schema()?
+        let first = blood_agent_memory.store_episode(
+            "repo:test", "first", "codex", "deterministic", "First evidence", 1, 100,
+        )?
+        let second = blood_agent_memory.store_episode(
+            "repo:test", "second", "codex", "deterministic", "Second evidence", 7, 100,
+        )?
+        let synthetic = blood_agent_memory.store_episode(
+            "repo:test", "consolidation:test", "codex", "deterministic", "Old copied source", 7, 100,
+        )?
+        let proposals = blood_agent_memory.distill_episode(synthetic.id, "repo:test", "codex", 100)?
+        let proposal_id = proposals[0].id
+        let source = "consolidation:episodes:${first.id},${second.id}"
+        let _ = sql.exec("UPDATE proposals SET source = ? WHERE id = ?", [sql.text(source), sql.int(proposal_id)])?
+        let _ = sql.exec("INSERT INTO hamer_consolidation_evidence VALUES (?, ?)", [sql.int(proposal_id), sql.int(first.id)])?
+        let _ = sql.exec("INSERT INTO hamer_consolidation_evidence VALUES (?, ?)", [sql.int(proposal_id), sql.int(second.id)])?
+        let _ = blood_agent_memory.purge_expired_episodes(100 + 86_400_000)?
+        assert blood_agent_memory.list_proposals("repo:test", "pending", 10)?.len() == 0
+        assert blood_agent_memory.list_proposals("repo:test", "rejected", 10)?.len() == 1
+        let scrubbed = blood_agent_memory.get_episode(synthetic.id, "repo:test")? ?? fail std.NotFound {}
+        assert scrubbed.content == "[REDACTED: evidence expired]"
+    }
+}
+
 test "redaction removes secrets and private spans before episode storage" {
     let raw = "api_key=leak-value\nNormal note about SQLite\nAuthorization: Bearer abc\npassword=pass-value\nprivate key material\ntoken: abc123\ninline bearer xyz789\n<private>\nsecret span line\n</private>\npublic line after span"
     let clean = blood_agent_memory.redact_episode(raw)

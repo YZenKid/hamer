@@ -1093,7 +1093,7 @@ pub fn serve() -> u8 needs { std.sys.Host } {
             blood_agent_memory.init_schema()?
             let catalog = build_catalog()?
             let session = mcp.Session.new(
-                mcp.Session.Config.new("hamer", "0.1.0-beta.2"),
+                mcp.Session.Config.new("hamer", "0.1.0-beta.3"),
                 move catalog,
             )?
             let runner = mcp.stdio.Runner.new()

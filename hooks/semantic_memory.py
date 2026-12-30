@@ -7,18 +7,31 @@ import re
 import sqlite3
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from pathlib import Path
 
+if __package__:
+    from .semantic_ollama import (
+        DEFAULT_CONSOLIDATE_MODEL, DEFAULT_EMBED_MODEL, MAX_INDEX_BATCH,
+        MAX_TEXT_CHARS, base_url_from_env, embed_texts, model_from_env,
+        request_json as _request_json,
+    )
+    from .semantic_storage import (
+        cached_vectors as _cached_vectors, connect_database, ensure_tables,
+        open_database, store_vectors as _store_vectors,
+    )
+else:
+    from semantic_ollama import (
+        DEFAULT_CONSOLIDATE_MODEL, DEFAULT_EMBED_MODEL, MAX_INDEX_BATCH,
+        MAX_TEXT_CHARS, base_url_from_env, embed_texts, model_from_env,
+        request_json as _request_json,
+    )
+    from semantic_storage import (
+        cached_vectors as _cached_vectors, connect_database, ensure_tables,
+        open_database, store_vectors as _store_vectors,
+    )
 
-DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-DEFAULT_EMBED_MODEL = "embeddinggemma-2:270m"
-DEFAULT_CONSOLIDATE_MODEL = "gemma3:1b"
+
 MAX_CANDIDATES = 2000
-MAX_INDEX_BATCH = 32
-MAX_TEXT_CHARS = 6000
 MAX_EPISODES = 12
 MAX_EPISODE_CHARS = 2400
 MAX_FACTS = 8
@@ -33,152 +46,13 @@ STOP_WORDS = frozenset(
 
 
 def db_path_from_env():
-    path = os.environ.get("BAM_DB", "").strip()
-    if not path:
-        raise ValueError("BAM_DB must point to the Hamer SQLite database")
+    path = os.environ.get("BAM_DB", "").strip() or "blood-memory.db"
     return Path(path).expanduser().resolve()
-
-
-def base_url_from_env():
-    base_url = os.environ.get("BAM_OLLAMA_URL", DEFAULT_BASE_URL).strip().rstrip("/")
-    parsed = urllib.parse.urlparse(base_url)
-    if parsed.scheme != "http" or parsed.hostname not in {
-        "127.0.0.1",
-        "::1",
-        "localhost",
-    }:
-        raise ValueError("Ollama URL must use HTTP on localhost or loopback")
-    if parsed.username or "@" in parsed.netloc or parsed.query or parsed.fragment:
-        raise ValueError("Ollama URL must not contain credentials or query data")
-    return base_url
-
-
-def model_from_env(name, default):
-    model = os.environ.get(name, default).strip()
-    if not model or len(model) > 128:
-        raise ValueError(f"{name} must be a non-empty model name of at most 128 characters")
-    return model
-
-
-def connect_database(path):
-    previous_umask = os.umask(0o077)
-    try:
-        connection = sqlite3.connect(path, timeout=1.0)
-    finally:
-        os.umask(previous_umask)
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA busy_timeout = 1000")
-    return connection
-
-
-def ensure_tables(connection):
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS hamer_embeddings (
-            memory_id INTEGER NOT NULL,
-            revision INTEGER NOT NULL,
-            model TEXT NOT NULL,
-            dimensions INTEGER NOT NULL,
-            vector_json TEXT NOT NULL,
-            embedded_at INTEGER NOT NULL,
-            PRIMARY KEY(memory_id, model)
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE INDEX IF NOT EXISTS idx_hamer_embeddings_model
-        ON hamer_embeddings(model, memory_id)
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS hamer_consolidation_cursors (
-            scope TEXT PRIMARY KEY,
-            last_episode_id INTEGER NOT NULL,
-            model TEXT NOT NULL,
-            updated_at INTEGER NOT NULL
-        )
-        """
-    )
-    connection.commit()
-
-
-def open_database(path):
-    connection = connect_database(path)
-    ensure_tables(connection)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-    return connection
 
 
 def _memory_text(memory):
     text = f"{memory['title']}\n{memory['tags']}\n{memory['body']}"
     return " ".join(text.split())[:MAX_TEXT_CHARS]
-
-
-def _request_json(endpoint, payload, timeout):
-    if not math.isfinite(timeout) or timeout < 0.1 or timeout > 120:
-        raise ValueError("local model timeout must be between 0.1 and 120 seconds")
-    request = urllib.request.Request(
-        endpoint,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            if response.status != 200:
-                raise ValueError(f"local model returned HTTP {response.status}")
-            decoded = json.loads(response.read(16 * 1024 * 1024))
-        if not isinstance(decoded, dict):
-            raise ValueError("local model returned non-object JSON")
-        return decoded
-    except urllib.error.HTTPError as error:
-        detail = error.read(1024).decode("utf-8", "replace").strip()
-        raise ValueError(f"local model returned HTTP {error.code}: {detail}") from error
-    except urllib.error.URLError as error:
-        raise ValueError(f"cannot reach local Ollama: {error.reason}") from error
-    except json.JSONDecodeError as error:
-        raise ValueError("local model returned invalid JSON") from error
-
-
-def embed_texts(texts, model, base_url=None, timeout=None):
-    if not texts:
-        return []
-    if len(texts) > MAX_INDEX_BATCH:
-        raise ValueError(f"embedding batch cannot exceed {MAX_INDEX_BATCH} texts")
-    base_url = base_url or base_url_from_env()
-    if timeout is None:
-        timeout = float(os.environ.get("BAM_OLLAMA_TIMEOUT", "8"))
-    payload = {
-        "model": model,
-        "input": [text[:MAX_TEXT_CHARS] for text in texts],
-        "keep_alive": os.environ.get("BAM_OLLAMA_KEEP_ALIVE", "5m"),
-    }
-    result = _request_json(f"{base_url}/api/embed", payload, timeout)
-    vectors = result.get("embeddings")
-    if not isinstance(vectors, list) or len(vectors) != len(texts):
-        raise ValueError("Ollama returned an unexpected embedding batch")
-    normalized = []
-    dimensions = None
-    for vector in vectors:
-        if not isinstance(vector, list) or not vector or len(vector) > 4096:
-            raise ValueError("Ollama returned an invalid embedding vector")
-        if dimensions is None:
-            dimensions = len(vector)
-        if len(vector) != dimensions:
-            raise ValueError("Ollama returned inconsistent embedding dimensions")
-        try:
-            values = [float(value) for value in vector]
-        except (TypeError, ValueError) as error:
-            raise ValueError("Ollama returned a non-numeric embedding value") from error
-        if not all(math.isfinite(value) for value in values):
-            raise ValueError("Ollama returned a non-finite embedding value")
-        normalized.append(values)
-    return normalized
 
 
 def _scope_clause(scope, include_global):
@@ -189,7 +63,7 @@ def _scope_clause(scope, include_global):
     return "scope = ?", (scope,)
 
 
-def load_memories(connection, scope, include_global=True, kind="", agent="", limit=MAX_CANDIDATES):
+def load_memories(connection, scope, include_global=True, kind="", agent="", limit=MAX_CANDIDATES, offset=0):
     if limit < 1 or limit > MAX_CANDIDATES:
         raise ValueError(f"candidate limit must be between 1 and {MAX_CANDIDATES}")
     clause, values = _scope_clause(scope, include_global)
@@ -201,12 +75,12 @@ def load_memories(connection, scope, include_global=True, kind="", agent="", lim
     if agent:
         filters.append("agent = ?")
         params.append(agent)
-    params.append(limit)
+    params.extend((limit, offset))
     rows = connection.execute(
         "SELECT id, scope, kind, title, body, tags, agent, source, revision, "
         "created_at, updated_at, deleted FROM memories WHERE "
         + " AND ".join(filters)
-        + " ORDER BY updated_at DESC, id DESC LIMIT ?",
+        + " ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?",
         params,
     ).fetchall()
     memories = []
@@ -217,37 +91,6 @@ def load_memories(connection, scope, include_global=True, kind="", agent="", lim
     return memories
 
 
-def _cached_vectors(connection, memories, model):
-    ids = {memory["id"] for memory in memories}
-    if not ids:
-        return {}
-    cached_rows = connection.execute(
-        """
-        SELECT memory_id, revision, dimensions, vector_json
-        FROM hamer_embeddings
-        WHERE model = ?
-        """,
-        (model,),
-    ).fetchall()
-    by_id = {
-        row["memory_id"]: row
-        for row in cached_rows
-        if row["memory_id"] in ids
-    }
-    vectors = {}
-    for memory in memories:
-        row = by_id.get(memory["id"])
-        if row is None or row["revision"] != memory["revision"]:
-            continue
-        try:
-            vector = json.loads(row["vector_json"])
-        except (TypeError, json.JSONDecodeError):
-            continue
-        if isinstance(vector, list) and len(vector) == row["dimensions"]:
-            vectors[memory["id"]] = vector
-    return vectors
-
-
 def index_memories(
     connection,
     scope,
@@ -255,9 +98,10 @@ def index_memories(
     model=None,
     limit=MAX_CANDIDATES,
     batch_size=MAX_INDEX_BATCH,
+    offset=0,
 ):
     model = model or model_from_env("BAM_EMBED_MODEL", DEFAULT_EMBED_MODEL)
-    memories = load_memories(connection, scope, include_global, limit=limit)
+    memories = load_memories(connection, scope, include_global, limit=limit, offset=offset)
     cached = _cached_vectors(connection, memories, model)
     missing = [memory for memory in memories if memory["id"] not in cached]
     if batch_size < 1 or batch_size > MAX_INDEX_BATCH:
@@ -266,33 +110,11 @@ def index_memories(
     for start in range(0, len(missing), batch_size):
         batch = missing[start : start + batch_size]
         vectors = embed_texts([_memory_text(memory) for memory in batch], model)
-        now = int(time.time() * 1000)
-        connection.executemany(
-            """
-            INSERT INTO hamer_embeddings(
-                memory_id, revision, model, dimensions, vector_json, embedded_at
-            ) VALUES(?, ?, ?, ?, ?, ?)
-            ON CONFLICT(memory_id, model) DO UPDATE SET
-                revision = excluded.revision,
-                dimensions = excluded.dimensions,
-                vector_json = excluded.vector_json,
-                embedded_at = excluded.embedded_at
-            """,
-            [
-                (
-                    memory["id"],
-                    memory["revision"],
-                    model,
-                    len(vector),
-                    json.dumps(vector, separators=(",", ":")),
-                    now,
-                )
-                for memory, vector in zip(batch, vectors)
-            ],
-        )
+        _store_vectors(connection, batch, vectors, model)
+        connection.commit()
         indexed += len(batch)
-    connection.commit()
-    return {"scope": scope, "model": model, "candidates": len(memories), "indexed": indexed}
+    return {"scope": scope, "model": model, "candidates": len(memories), "indexed": indexed,
+            "offset": offset, "next_offset": offset + len(memories) if len(memories) == limit else None}
 
 
 def _terms(text):
@@ -346,81 +168,49 @@ def semantic_search(
         raise FileNotFoundError(f"database does not exist: {db_path}")
     connection = connect_database(db_path)
     try:
-        memories = load_memories(
-            connection,
-            scope,
-            include_global=include_global,
-            kind=kind,
-            agent=agent,
-        )
-        if not memories:
-            return []
         has_cache = connection.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'hamer_embeddings'"
         ).fetchone() is not None
-        cached = _cached_vectors(connection, memories, model) if has_cache else {}
-        if autoindex_limit:
-            missing = [
-                memory for memory in memories if memory["id"] not in cached
-            ][: min(max(autoindex_limit, 0), MAX_INDEX_BATCH)]
-            if missing:
-                if not has_cache:
-                    ensure_tables(connection)
-                vectors = embed_texts(
-                    [_memory_text(memory) for memory in missing],
-                    model,
-                    timeout=timeout,
-                )
-                now = int(time.time() * 1000)
-                connection.executemany(
-                    """
-                    INSERT INTO hamer_embeddings(
-                        memory_id, revision, model, dimensions, vector_json, embedded_at
-                    ) VALUES(?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(memory_id, model) DO UPDATE SET
-                        revision = excluded.revision,
-                        dimensions = excluded.dimensions,
-                        vector_json = excluded.vector_json,
-                        embedded_at = excluded.embedded_at
-                    """,
-                    [
-                        (
-                            memory["id"],
-                            memory["revision"],
-                            model,
-                            len(vector),
-                            json.dumps(vector, separators=(",", ":")),
-                            now,
-                        )
-                        for memory, vector in zip(missing, vectors)
-                    ],
-                )
-                connection.commit()
-                cached.update(
-                    {
-                        memory["id"]: vector
-                        for memory, vector in zip(missing, vectors)
-                    }
-                )
-        if not cached:
-            return []
-        query_vector = embed_texts([query[:MAX_TEXT_CHARS]], model, timeout=timeout)[0]
         minimum = float(os.environ.get("BAM_SEMANTIC_MIN_SCORE", "0.5"))
         if not math.isfinite(minimum) or minimum < 0.0 or minimum > 1.0:
             raise ValueError("BAM_SEMANTIC_MIN_SCORE must be between 0 and 1")
         scored = []
-        for memory in memories:
-            vector = cached.get(memory["id"])
-            if vector is None:
-                continue
-            similarity = cosine_similarity(query_vector, vector)
-            if similarity is None:
-                continue
-            semantic = (similarity + 1.0) / 2.0
-            lexical = lexical_score(memory, query)
-            score = semantic * 0.85 + lexical * 0.15
-            scored.append((score, similarity, memory["updated_at"], memory["id"], memory))
-        scored.sort(key=lambda item: (-item[0], -item[2], -item[3]))
+        offset = 0
+        query_vector = None
+        remaining_index = min(max(autoindex_limit, 0), MAX_INDEX_BATCH)
+        while True:
+            memories = load_memories(
+                connection, scope, include_global=include_global, kind=kind,
+                agent=agent, offset=offset,
+            )
+            if not memories:
+                break
+            cached = _cached_vectors(connection, memories, model) if has_cache else {}
+            missing = [memory for memory in memories if memory["id"] not in cached][:remaining_index]
+            if missing:
+                if not has_cache:
+                    ensure_tables(connection)
+                    has_cache = True
+                vectors = embed_texts([_memory_text(memory) for memory in missing], model, timeout=timeout)
+                _store_vectors(connection, missing, vectors, model)
+                connection.commit()
+                cached.update((memory["id"], vector) for memory, vector in zip(missing, vectors))
+                remaining_index -= len(missing)
+            if cached and query_vector is None:
+                query_vector = embed_texts([query[:MAX_TEXT_CHARS]], model, timeout=timeout)[0]
+            for memory in memories:
+                vector = cached.get(memory["id"])
+                similarity = cosine_similarity(query_vector, vector) if vector is not None else None
+                lexical = lexical_score(memory, query)
+                score = ((similarity + 1.0) / 2.0 * 0.85 + lexical * 0.15
+                         if similarity is not None else lexical)
+                if score >= minimum:
+                    scored.append((score, similarity, memory["updated_at"], memory["id"], memory))
+            scored.sort(key=lambda item: (-item[0], -item[2], -item[3]))
+            del scored[limit:]
+            offset += len(memories)
+            if len(memories) < MAX_CANDIDATES:
+                break
         return [
             {**memory, "semantic_score": score, "cosine_similarity": similarity}
             for score, similarity, _, _, memory in scored
@@ -443,6 +233,7 @@ def _redact_line(value):
         "bearer ",
         "private key",
         "private:",
+        "<private",
         "authorization:",
     )
     if any(marker in lowered for marker in markers):
@@ -534,19 +325,23 @@ def _chat_consolidation(model, episodes, existing):
         output = json.loads(message["content"])
     except json.JSONDecodeError as error:
         raise ValueError("Ollama returned invalid consolidation JSON") from error
+    if not isinstance(output, dict):
+        raise ValueError("Ollama returned non-object consolidation JSON")
     facts = output.get("facts")
     if not isinstance(facts, list):
         raise ValueError("Ollama returned no facts list")
     return facts
 
 
-def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
+def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES, replay_after=None):
     if not scope or len(scope) > 256:
         raise ValueError("a concrete scope is required")
     if not agent or len(agent) > 128:
         raise ValueError("a valid agent name is required")
     if limit < 2 or limit > MAX_EPISODES:
         raise ValueError(f"episode limit must be between 2 and {MAX_EPISODES}")
+    if replay_after is not None and replay_after < 0:
+        raise ValueError("replay-after must be non-negative")
     model = model or model_from_env("BAM_CONSOLIDATE_MODEL", DEFAULT_CONSOLIDATE_MODEL)
     if not Path(db_path).is_file():
         raise FileNotFoundError(f"database does not exist: {db_path}")
@@ -556,9 +351,10 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
             "SELECT last_episode_id FROM hamer_consolidation_cursors WHERE scope = ?",
             (scope,),
         ).fetchone()
-        last_id = cursor["last_episode_id"] if cursor else 0
+        saved_id = cursor["last_episode_id"] if cursor else 0
+        last_id = saved_id if replay_after is None else replay_after
         now = int(time.time() * 1000)
-        episodes = connection.execute(
+        new_episodes = connection.execute(
             """
             SELECT id, scope, source, agent, provider, content, retention_until, created_at
             FROM episodes
@@ -567,9 +363,26 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
             ORDER BY id ASC
             LIMIT ?
             """,
-            (scope, now, last_id, limit),
+            (scope, now, last_id, limit if last_id == 0 else max(1, limit // 2)),
         ).fetchall()
-        episodes = [dict(episode) for episode in episodes]
+        new_episodes = [dict(episode) for episode in new_episodes]
+        if not new_episodes:
+            return {
+                "scope": scope, "model": model, "episodes": 0,
+                "proposals": 0, "status": "needs-two-new-episodes",
+            }
+        remaining = limit - len(new_episodes)
+        previous = connection.execute(
+            """
+            SELECT id, scope, source, agent, provider, content, retention_until, created_at
+            FROM episodes
+            WHERE scope = ? AND deleted = 0 AND retention_until > ?
+              AND id <= ? AND source NOT LIKE 'consolidation:%'
+            ORDER BY id DESC LIMIT ?
+            """,
+            (scope, now, last_id, remaining),
+        ).fetchall()
+        episodes = [dict(episode) for episode in reversed(previous)] + new_episodes
         if len(episodes) < 2:
             return {
                 "scope": scope,
@@ -579,6 +392,7 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
                 "status": "needs-two-new-episodes",
             }
         evidence_ids = {episode["id"] for episode in episodes}
+        new_ids = {episode["id"] for episode in new_episodes}
         existing = connection.execute(
             """
             SELECT title, body FROM memories
@@ -593,41 +407,24 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
         for fact in facts[:MAX_FACTS]:
             if not isinstance(fact, dict):
                 continue
-            title = _redact_line(str(fact.get("title", "")))[:120]
-            body = _redact_line(str(fact.get("body", "")))[:600]
+            raw_title = fact.get("title", "")
+            raw_body = fact.get("body", "")
+            if not isinstance(raw_title, str) or not isinstance(raw_body, str):
+                continue
+            title = _redact_line(raw_title)[:120]
+            body = _redact_line(raw_body)[:600]
             raw_ids = fact.get("evidence_ids", [])
             if not title or len(body) < 8 or not isinstance(raw_ids, list):
                 continue
             cited = {
                 episode_id
                 for episode_id in raw_ids
-                if isinstance(episode_id, int) and episode_id in evidence_ids
+                if type(episode_id) is int and episode_id in evidence_ids
             }
-            if len(cited) < 2:
+            if len(cited) < 2 or not cited.intersection(new_ids):
                 continue
             clean_facts.append((title, body, sorted(cited)))
-        if not clean_facts:
-            connection.execute(
-                """
-                INSERT INTO hamer_consolidation_cursors(scope, last_episode_id, model, updated_at)
-                VALUES(?, ?, ?, ?)
-                ON CONFLICT(scope) DO UPDATE SET
-                    last_episode_id = excluded.last_episode_id,
-                    model = excluded.model,
-                    updated_at = excluded.updated_at
-                """,
-                (scope, episodes[-1]["id"], model, now),
-            )
-            connection.commit()
-            return {
-                "scope": scope,
-                "model": model,
-                "episodes": len(episodes),
-                "proposals": 0,
-                "status": "no-supported-facts",
-            }
         source = "consolidation:" + ",".join(str(item["id"]) for item in episodes)
-        episode_content = "\n".join(_episode_text(episode) for episode in episodes)
         retention_days = max(
             1,
             min(365, int(os.environ.get("BAM_CONSOLIDATION_RETENTION_DAYS", "30"))),
@@ -639,7 +436,7 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
             (scope,),
         ).fetchone()
         latest_id = latest["last_episode_id"] if latest else 0
-        if latest_id != last_id:
+        if latest_id != saved_id:
             connection.rollback()
             return {
                 "scope": scope,
@@ -647,6 +444,39 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
                 "episodes": len(episodes),
                 "proposals": 0,
                 "status": "concurrent-run-skipped",
+            }
+        commit_time = int(time.time() * 1000)
+        for episode in episodes:
+            current = cursor.execute(
+                "SELECT scope, source, content, retention_until, deleted FROM episodes WHERE id = ?",
+                (episode["id"],),
+            ).fetchone()
+            if (current is None or current["deleted"] or current["scope"] != scope
+                    or current["source"] != episode["source"]
+                    or current["content"] != episode["content"]
+                    or current["retention_until"] != episode["retention_until"]
+                    or current["retention_until"] <= commit_time):
+                connection.rollback()
+                return {
+                    "scope": scope, "model": model, "episodes": len(episodes),
+                    "proposals": 0, "status": "evidence-changed",
+                }
+        if not clean_facts:
+            cursor.execute(
+                """
+                INSERT INTO hamer_consolidation_cursors(scope, last_episode_id, model, updated_at)
+                VALUES(?, ?, ?, ?)
+                ON CONFLICT(scope) DO UPDATE SET
+                    last_episode_id = excluded.last_episode_id,
+                    model = excluded.model,
+                    updated_at = excluded.updated_at
+                """,
+                (scope, max(saved_id, new_episodes[-1]["id"]), model, commit_time),
+            )
+            connection.commit()
+            return {
+                "scope": scope, "model": model, "episodes": len(episodes),
+                "proposals": 0, "status": "no-supported-facts",
             }
         synthetic = cursor.execute(
             """
@@ -659,9 +489,10 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
                 source,
                 agent,
                 "ollama:" + model,
-                episode_content[:MAX_EPISODE_CHARS * MAX_EPISODES],
-                now + retention_days * 86_400_000,
-                now,
+                "Consolidated evidence references: " + ",".join(str(item["id"]) for item in episodes),
+                min(commit_time + retention_days * 86_400_000,
+                    min(item["retention_until"] for item in episodes)),
+                commit_time,
             ),
         )
         synthetic_id = synthetic.lastrowid
@@ -678,6 +509,10 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
                 (synthetic_id, scope, title, body, agent, evidence_source, now),
             )
             proposal_ids.append(result.lastrowid)
+            cursor.executemany(
+                "INSERT INTO hamer_consolidation_evidence(proposal_id, episode_id) VALUES (?, ?)",
+                [(result.lastrowid, episode_id) for episode_id in cited],
+            )
         cursor.execute(
             """
             INSERT INTO hamer_consolidation_cursors(scope, last_episode_id, model, updated_at)
@@ -687,7 +522,7 @@ def consolidate(db_path, scope, agent, model=None, limit=MAX_EPISODES):
                 model = excluded.model,
                 updated_at = excluded.updated_at
             """,
-            (scope, episodes[-1]["id"], model, now),
+            (scope, max(saved_id, new_episodes[-1]["id"]), model, commit_time),
         )
         connection.commit()
         return {
@@ -754,6 +589,7 @@ def main(argv=None):
     index_parser.add_argument("--include-global", action="store_true")
     index_parser.add_argument("--limit", type=int, default=MAX_CANDIDATES)
     index_parser.add_argument("--batch-size", type=int, default=MAX_INDEX_BATCH)
+    index_parser.add_argument("--offset", type=int, default=0)
     index_parser.add_argument("--model", default="")
     search_parser = subparsers.add_parser("search")
     search_parser.add_argument("--scope", required=True)
@@ -769,6 +605,7 @@ def main(argv=None):
     consolidate_parser.add_argument("--agent", default="hamer")
     consolidate_parser.add_argument("--model", default="")
     consolidate_parser.add_argument("--limit", type=int, default=MAX_EPISODES)
+    consolidate_parser.add_argument("--replay-after", type=int)
     subparsers.add_parser("mcp-search")
     args = parser.parse_args(argv)
     if args.operation == "mcp-search":
@@ -778,11 +615,13 @@ def main(argv=None):
             print(f"hamer semantic: {error}", file=sys.stderr)
             return 1
         return 0
-    db_path = db_path_from_env()
-    if not db_path.is_file():
-        parser.error(f"database does not exist: {db_path}")
     try:
+        db_path = db_path_from_env()
+        if not db_path.is_file():
+            raise ValueError(f"database does not exist: {db_path}")
         if args.operation == "index":
+            if args.offset < 0:
+                raise ValueError("offset must be non-negative")
             connection = open_database(db_path)
             try:
                 result = index_memories(
@@ -792,6 +631,7 @@ def main(argv=None):
                     model=args.model or None,
                     limit=args.limit,
                     batch_size=args.batch_size,
+                    offset=args.offset,
                 )
             finally:
                 connection.close()
@@ -816,6 +656,7 @@ def main(argv=None):
                 args.agent,
                 model=args.model or None,
                 limit=args.limit,
+                replay_after=args.replay_after,
             )
     except (OSError, sqlite3.Error, ValueError) as error:
         print(f"hamer semantic: {error}", file=sys.stderr)

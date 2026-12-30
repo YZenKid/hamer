@@ -14,7 +14,10 @@ from urllib.parse import urlparse
 try:
     from hooks import semantic_memory
 except ModuleNotFoundError:
-    import semantic_memory
+    try:
+        import semantic_memory
+    except ModuleNotFoundError:
+        semantic_memory = None
 
 
 DEFAULT_LIMIT = 4
@@ -227,7 +230,7 @@ def retrieve(binary, cwd, query):
         return []
     terms = query_terms(query)
     db_path = sqlite_db_path(cwd, binary)
-    if os.environ.get("BAM_SEMANTIC_MODEL", "").strip():
+    if semantic_memory is not None and os.environ.get("BAM_SEMANTIC_MODEL", "").strip():
         try:
             semantic = semantic_memory.semantic_search(
                 db_path,

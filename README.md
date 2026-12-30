@@ -4,7 +4,7 @@
 Hamer connects Codex, Claude Code, and OpenCode to one local SQLite store,
 with scoped automatic recall, an MCP interface, and a web dashboard.
 
-**Current release:** `0.1.0-beta.2`. This is a beta release; expect rough
+**Current release:** `0.1.0-beta.3`. This is a beta release; expect rough
 edges and back up your database before upgrades or experiments.
 
 > Hamer is written in [Blood](https://github.com/blood-lang/blood). The
@@ -108,7 +108,12 @@ model-provider authentication.
 
 Copy [`hooks/opencode-plugin.js`](hooks/opencode-plugin.js) and
 [`hooks/auto_recall.py`](hooks/auto_recall.py) into `.opencode/plugins/`,
-preserving their sibling relationship. Restart OpenCode after installing.
+preserving their sibling relationship. For semantic recall, also copy
+[`hooks/semantic_memory.py`](hooks/semantic_memory.py) and
+[`hooks/semantic_storage.py`](hooks/semantic_storage.py) and
+[`hooks/semantic_ollama.py`](hooks/semantic_ollama.py) alongside them.
+Without these optional files, lexical recall still works. Restart OpenCode
+after installing.
 
 For every host, point `BAM_DB` to the same private database and use a concrete
 project scope. Set `BAM_SCOPE` explicitly or create a `.bam-scope` file at the
@@ -163,6 +168,11 @@ sets the CLI request timeout. Automatic recall has its own 1.5-second
 `BAM_SEMANTIC_HOOK_TIMEOUT` fail-open budget. `BAM_SEMANTIC_AUTOINDEX_LIMIT`
 optionally embeds a small number of new or revised memories during recall.
 Explicit indexing avoids model work on the prompt path.
+Search scans the active scope and optional global scope in pages. Memories
+without current embeddings remain eligible through lexical ranking. Indexing
+processes up to 2,000 memories per call; use the returned `next_offset` with
+`--offset` to index older pages. Run indexing again after concurrent changes
+to ensure pages have not shifted.
 
 The MCP `recall` tool also accepts `"semantic": true` when the host config sets
 `BAM_EMBED_MODEL` and `BAM_SEMANTIC_COMMAND` to the local helper's `mcp-search`
@@ -179,10 +189,14 @@ python3 hooks/semantic_memory.py consolidate \
   --scope repo:my-project --agent codex
 ```
 
-Consolidation only proposes facts supported by at least two episodes, records
-their source episode IDs, and leaves every proposal pending for human review.
-It does not auto-promote facts. Keep in mind that the Ollama model has its own
-license and resource requirements separate from Hamer's MIT license.
+Consolidation requires the model to cite at least two episode IDs and leaves
+every proposal pending for human review; IDs alone do not prove the content is
+supported. Source episodes are checked again before writing and promotion.
+Deleting or purging source evidence rejects dependent pending proposals.
+Recent episodes overlap later batches; to reconsider older retained episodes,
+use `consolidate --scope repo:my-project --replay-after 0`. Replay can create
+duplicate proposals. The Ollama model has its own license and resource
+requirements separate from Hamer's MIT license.
 
 ## Backup and restore
 
@@ -209,9 +223,7 @@ blood build -o /tmp/hamer
 python3 -B -m unittest hooks.test_auto_recall hooks.test_semantic_memory -v
 ```
 
-See [`eval/report.md`](eval/report.md) for retrieval metrics and
-[`tasks/STATUS.md`](tasks/STATUS.md) for implementation evidence and known
-limitations.
+See [`eval/report.md`](eval/report.md) for retrieval metrics.
 
 ## Security
 
